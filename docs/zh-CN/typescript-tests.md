@@ -114,14 +114,16 @@ CLI 和管理 API 看不到函数规则：`GET /__admin__/mocks` 只列存盘的
 ## 起和停
 
 不给选项时，两个端口都由系统挑空闲的，代理口和 `tunnel serve` 一样监听所有网卡，
-文件放进新建的 `<os.tmpdir()>/tunnel-XXXXXX`，里面生成新 CA。模拟器和 CI 有
+文件放进新建的 `<os.tmpdir()>/tunnel-XXXXXX`，和 `tunnel serve` 一样用这台电脑的
+CA 签名。模拟器和 CI 有
 `proxyHost: '127.0.0.1'` 就够 —— iOS 模拟器和 Mac 共享回环，Android 模拟器里的
 `10.0.2.2` 就是这个回环 —— macOS 也就不会问要不要允许传入连接；只有网络上的真机
 需要默认值。`proxyPort`、`adminPort` 用来固定端口。
 
-模拟器或设备已经信任某个 CA 时，让 tunnel 用那个 CA 签名，它就照常解密：`caDir`
-从一个目录（项目的 `.tunnel/`，或者 `~/.config/tunnel/`）把 `ca.pem` 和
-`ca-key.pem` 拷进临时目录，原文件不动。`configDir` 则让它跑在你指定的目录里，同
+CA 的找法和 `tunnel serve` 一样：`caDir`，然后 `TUNNEL_CA_DIR`，都没有就是用户级
+config 目录（`~/.config/tunnel/`），第一次用到时在那里生成。所以信任这台电脑 CA 的
+模拟器或设备，不给任何选项就能解密；`caDir` 指定另一个目录，就地使用，和
+`configDir` 给不给都能一起用，`stop()` 也不动它。`configDir` 则让它跑在你指定的目录里，同
 `--config-dir`，用完保留：它写的规则和设置都和 CLI 写的一样落进那里的
 `config.json`，包括函数规则替换掉同 key 的存盘规则。给一个只给这次测试用的目录 ——
 两个 tunnel 用同一个目录会互相覆盖文件。它不写 `tunnel.pid`，所以 `tunnel stop`
@@ -150,8 +152,7 @@ CLI 和管理 API 看不到函数规则：`GET /__admin__/mocks` 只列存盘的
 `detail` 是答复里的 `detail` 原样 —— 一句话，或者 422 的 issue 列表 —— message
 是那句话，或者把每个 issue 写成 `<字段>: <msg>`、用 `; ` 连起来。库自己的拒绝也是
 `TunnelError`：不认识的选项名是 400 —— 拼错的选项被拒绝而不是被忽略，和 API 拒绝
-不认识的字段一样 —— 收不了的参数也是 400，比如 `caDir` 和 `configDir` 同给、
-handler 不是函数、函数规则给了别的 `mode` 或 `script`；停了以后是 503。端口被占
+不认识的字段一样 —— 收不了的参数也是 400，比如 handler 不是函数、函数规则给了别的 `mode` 或 `script`；停了以后是 503。端口被占
 之类起不来的错误是 Node 自己的错误，`code` 是 `EADDRINUSE`。
 
 超过 2^53 的整数，在库交出来的东西里 —— 规则、exchange、录制、`ctx.json` —— 都是

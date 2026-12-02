@@ -2,11 +2,11 @@
 
 📖 [English](../files.md)
 
-tunnel 拥有三类文件，你磁盘上别的东西它一概不碰：**config**（`config.json`、
-`ca.pem`、`ca-key.pem`）、**state**（`requests.jsonl`，以及后台起过服务之后的
-`tunnel.pid` 和 `tunnel.log`）和 **data**（`recordings/`）。
+tunnel 拥有四类文件，你磁盘上别的东西它一概不碰：**config**（`config.json`）、
+**state**（`requests.jsonl`，以及后台起过服务之后的 `tunnel.pid` 和
+`tunnel.log`）、**data**（`recordings/`）和 **CA**（`ca.pem`、`ca-key.pem`）。
 
-它们放在哪里，和 git 选配置的方式一样：先显式指定，再看项目，最后才是你。
+前三类放在哪里，和 git 选配置的方式一样：先显式指定，再看项目，最后才是你。
 
 1. `tunnel serve` 的 `--config-dir`，或者 `TUNNEL_CONFIG_DIR`
 2. 从服务启动的位置向上找到的最近一个 `.tunnel/` —— `tunnel init` 给你所在的
@@ -25,7 +25,13 @@ tunnel 拥有三类文件，你磁盘上别的东西它一概不碰：**config**
 macOS 上用 `~/.config` 而不是 `~/Library/Application Support` 是有意的：后者是
 带 bundle identifier 的图形应用的惯例，而命令行工具 —— git 和 gh 都在其中 ——
 在 macOS 上也和在 Linux 上一样住在 `~/.config`。把 config 和 state 分开，
-才能清掉 state 目录而不丢掉设备已经信任的那份 CA。
+才能清掉 state 目录而不丢掉你的规则。
+
+CA 跟着电脑走，不跟着项目走：`tunnel serve` 的 `--ca-dir`（库里是 `caDir`），
+或者 `TUNNEL_CA_DIR`，都没有就是上表里用户级的 config 目录，不管另外三类放在哪。
+设备信过一次，就信这台电脑上起的每一个 tunnel，项目的 `.tunnel/` 里也不再放私钥。
+旧版 tunnel 留在项目 `.tunnel/` 里的 CA，会在这台电脑还没有 CA 时被接管过来；
+细节见 [CA 证书](devices.md#ca-证书)。
 
 `tunnel serve` 的 `--data-dir DIR`（库里是 `dataDir`）只把 data 挪走，另外两类
 放哪儿不变：几个服务各有自己的 `--config-dir`、共用一个 `--data-dir`，回放的就是
@@ -33,7 +39,7 @@ macOS 上用 `~/.config` 而不是 `~/Library/Application Support` 是有意的�
 过一个 session 就留着不再读，靠这个文件才知道别的服务在那里录了、导入了或删了
 什么。
 
-服务启动时会把三类目录都记进日志，`tunnel ls` 的第一行会打印它们，
+服务启动时会把四类目录都记进日志，`tunnel ls` 的第一行会打印它们，
 `GET /__admin__/health` 也会报。
 
 > ⚠️ 录制和透传的响应都是原样留下的，所以这些文件里经常有真实的主机名、

@@ -10,6 +10,7 @@
 // makes has the structure of the certificates there. The tests that use it work
 // on a copy in a temp dir, never on the fixtures themselves.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { X509Certificate, createPrivateKey, generateKeyPairSync } from 'node:crypto'
 import {
   chmodSync,
@@ -18,6 +19,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer, isIP, type AddressInfo, type Socket } from 'node:net'
@@ -40,6 +42,7 @@ import {
   tbsFields,
 } from '../src/certs-der.ts'
 import {
+  CA_LOCK_STALE_MS,
   CA_VALIDITY_MS,
   CLOCK_SKEW_MS,
   CertificateAuthority,
@@ -748,6 +751,142 @@ test('making a CA logs where it went; loading one logs nothing', (t) => {
   assert.equal(logs.records.length, 1)
 })
 
+// ---------------------------------------------------------------- one CA a machine
+
+/** Paths with the config directory and the CA's apart, as resolvePaths has them: a project's
+ *  .tunnel/, and the machine's CA directory */
+function apart(t: TestContext): Paths {
+  const tmp = tmpDir(t)
+  return Paths.inOneDirectory(join(tmp, 'project/.tunnel')).withCaDir(join(tmp, 'machine'))
+}
+
+test("the CA in a project's config directory is taken over as the machine's, and left where it was", (t) => {
+  const logs = captureLogs(t)
+  const paths = apart(t)
+  mkdirSync(paths.config_dir, { recursive: true })
+  writeFileSync(join(paths.config_dir, 'ca.pem'), fixture('ca.pem'))
+  writeFileSync(join(paths.config_dir, 'ca-key.pem'), fixture('ca-key.pem'), { mode: 0o600 })
+
+  const ca = new CertificateAuthority(paths)
+  // The devices that trust it need not install another
+  assert.equal(ca.fingerprint(), fixtureInfo.fingerprint)
+  assert.deepEqual(readFileSync(paths.caFile), fixture('ca.pem'))
+  assert.equal(statSync(paths.caKeyFile).mode & 0o777, 0o600)
+  assert.ok(existsSync(join(paths.config_dir, 'ca.pem')))
+  assert.equal(
+    logs.text(),
+    `INFO:tunnel.certs:Took the CA in ${paths.config_dir} over as this machine's ` +
+      `(${fixtureInfo.fingerprint}): copied to ${paths.ca_dir}, where every tunnel started here ` +
+      'finds it',
+  )
+
+  // From now on it is the machine's: another project, with no CA of its own, signs with it too
+  const other = Paths.inOneDirectory(join(tmpDir(t), 'other')).withCaDir(paths.ca_dir)
+  assert.equal(new CertificateAuthority(other).fingerprint(), fixtureInfo.fingerprint)
+  assert.equal(logs.records.length, 1)
+})
+
+test('a damaged CA in the config directory is refused there, and nothing is copied', (t) => {
+  const paths = apart(t)
+  mkdirSync(paths.config_dir, { recursive: true })
+  writeFileSync(join(paths.config_dir, 'ca.pem'), 'not a certificate')
+  writeFileSync(join(paths.config_dir, 'ca-key.pem'), fixture('ca-key.pem'))
+
+  const ca = new CertificateAuthority(paths)
+  assert.throws(() => ca.ensure(), { message: new RegExp(`CA in ${paths.config_dir}: ca.pem`) })
+  assert.ok(!existsSync(paths.caFile))
+  assert.ok(!existsSync(join(paths.ca_dir, '.ca.lock')))
+})
+
+test("when the project and the machine each have a CA, the machine's signs, and both fingerprints are said", (t) => {
+  const logs = captureLogs(t)
+  const paths = apart(t)
+  const machine = new CertificateAuthority(Paths.inOneDirectory(paths.ca_dir))
+  const ours = machine.fingerprint()
+  mkdirSync(paths.config_dir, { recursive: true })
+  writeFileSync(join(paths.config_dir, 'ca.pem'), fixture('ca.pem'))
+  writeFileSync(join(paths.config_dir, 'ca-key.pem'), fixture('ca-key.pem'), { mode: 0o600 })
+  logs.records.length = 0
+
+  assert.equal(new CertificateAuthority(paths).fingerprint(), ours)
+  assert.equal(
+    logs.text(),
+    `WARNING:tunnel.certs:${paths.config_dir} holds a CA of its own (${fixtureInfo.fingerprint}), ` +
+      `but tunnel signs with this machine's, in ${paths.ca_dir} (${ours}). A device that trusts ` +
+      'only the first has to install the second, unless this project keeps its own: start it ' +
+      `with --ca-dir ${paths.config_dir} (caDir in the library, or TUNNEL_CA_DIR). Delete ca.pem ` +
+      `and ca-key.pem from ${paths.config_dir} to stop this warning.`,
+  )
+
+  // What the warning offers: the project's directory as the CA's keeps its own CA, and says nothing
+  logs.records.length = 0
+  const kept = new CertificateAuthority(paths.withCaDir(paths.config_dir))
+  assert.equal(kept.fingerprint(), fixtureInfo.fingerprint)
+  assert.equal(logs.records.length, 0)
+
+  // The same CA in both, as a takeover leaves them, says nothing
+  logs.records.length = 0
+  writeFileSync(join(paths.config_dir, 'ca.pem'), readFileSync(paths.caFile))
+  new CertificateAuthority(paths).ensure()
+  assert.equal(logs.records.length, 0)
+})
+
+test('tunnels with config directories of their own sign with the one CA, made once', (t) => {
+  const logs = captureLogs(t)
+  const ca = join(tmpDir(t), 'machine')
+  const first = new CertificateAuthority(Paths.inOneDirectory(join(tmpDir(t), 'a')).withCaDir(ca))
+  const second = new CertificateAuthority(Paths.inOneDirectory(join(tmpDir(t), 'b')).withCaDir(ca))
+
+  assert.equal(first.fingerprint(), second.fingerprint())
+  assert.equal(logs.text(), `INFO:tunnel.certs:Generated a new CA in ${ca}`)
+  // Nothing of the CA is written into either config directory
+  assert.ok(!existsSync(join(first.paths.config_dir, 'ca.pem')))
+})
+
+test('a lock left behind by a process that died is taken; one being held is waited for', async (t) => {
+  const paths = apart(t)
+  const lock = join(paths.ca_dir, '.ca.lock')
+  mkdirSync(lock, { recursive: true })
+  const past = new Date(Date.now() - CA_LOCK_STALE_MS - 1000)
+  utimesSync(lock, past, past)
+
+  const ca = new CertificateAuthority(paths)
+  ca.ensure()
+  assert.ok(existsSync(paths.caFile))
+  assert.ok(!existsSync(lock))
+
+  // Several processes at once, on a machine with no CA yet: one makes it, and every one of them
+  // signs with that one
+  const machine = join(tmpDir(t), 'race')
+  const certs = new URL('../src/certs.ts', import.meta.url).href
+  const config = new URL('../src/config.ts', import.meta.url).href
+  const script =
+    `const { CertificateAuthority } = await import(${JSON.stringify(certs)});` +
+    `const { Paths } = await import(${JSON.stringify(config)});` +
+    'const [dir, ca] = process.argv.slice(1);' +
+    'process.stdout.write(new CertificateAuthority(Paths.inOneDirectory(dir).withCaDir(ca)).fingerprint())'
+  const runs = [1, 2, 3, 4].map((n) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--disable-warning=ExperimentalWarning',
+        '--input-type=module',
+        '-e',
+        script,
+        join(tmpDir(t), `p${n}`),
+        machine,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    )
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
+    return new Promise<string>((resolve) => child.on('close', () => resolve(out)))
+  })
+  const fingerprints = await Promise.all(runs)
+  const onDisk = new X509Certificate(readFileSync(join(machine, 'ca.pem'))).fingerprint256
+  assert.deepEqual(fingerprints, [onDisk, onDisk, onDisk, onDisk])
+})
+
 // ---------------------------------------------------------------- names
 
 test('caCommonName: the date in UTC, and at most 64 UTF-8 bytes without cutting a character', () => {
@@ -833,10 +972,11 @@ test('reset() empties both caches; the new leaves come from the new CA', (t) => 
   assert.ok(!newLeaf.checkIssued(oldCa))
 
   // A reset that fails, here because ca.pem cannot be written, throws and leaves the CA in use as
-  // it was. Both caches are emptied all the same, as reset() clears them first
+  // it was. Both caches are emptied all the same, as reset() clears them first. The certificate is
+  // renamed into place, so the error names it as the rename's destination
   rmSync(ca.paths.caFile)
   mkdirSync(ca.paths.caFile)
-  assert.throws(() => ca.reset(), { path: ca.paths.caFile })
+  assert.throws(() => ca.reset(), { dest: ca.paths.caFile })
   assert.equal(ca.certificate(), newCa)
   assert.notEqual(ca.leafFor(host), newLeaf)
   assert.notEqual(ca.tlsOptionsFor(host), newOptions)

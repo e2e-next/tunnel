@@ -63,7 +63,8 @@ change what any endpoint answers, and record real answers to replay offline.
    the steps there. Two are easy to miss: on iPhone, switch tunnel on under
    Settings > General > About > Certificate Trust Settings; on Android 7 and
    later, the app's debug build has to trust user certificates
-   (`<certificates src="user"/>`).
+   (`<certificates src="user"/>`). Once per phone is enough: every tunnel on
+   this computer signs with the same CA, whichever project it runs in.
 
 4. **Name the hosts to decrypt.** As with Charles's SSL Proxying list, nothing is
    decrypted until you add it:

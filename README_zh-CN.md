@@ -61,6 +61,7 @@
 3. **安装证书**：手机浏览器打开 <http://ca.tunnel/>，照页面上的步骤装。有两步
    容易漏：iPhone 要到 设置 > 通用 > 关于本机 > 证书信任设置 里把 tunnel 打开；
    Android 7 起，app 的测试构建要信任用户证书（`<certificates src="user"/>`）。
+   一台手机装一次就够：这台电脑上的 tunnel 不管在哪个项目里起，都用同一张 CA 签名。
 
 4. **点名要解密的 host**：和 Charles 的 SSL Proxying 列表一样，没加进来的 host
    不解密。

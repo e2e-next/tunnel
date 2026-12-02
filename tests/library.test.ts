@@ -4,13 +4,12 @@
 // ports and on disk.
 //
 // Every tunnel here listens on 127.0.0.1, on ports the system picks, and is stopped once its test
-// is over. One CA is made for the whole file and copied into the tunnels with caDir, which saves
+// is over. One CA is made for the whole file and given to the tunnels with caDir, which saves
 // each of them a new RSA key.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -60,13 +59,13 @@ const CA = new CertificateAuthority(Paths.inOneDirectory(CA_DIR))
 CA.ensure()
 
 /** A tunnel for this test, stopped once it is over: on the loopback, and with the CA above unless
- *  the test gives a configDir, which has a CA of its own. Under replay: a request no rule answers
+ *  the test gives a caDir of its own. Under replay: a request no rule answers
  *  is a 404 there, where passthrough would send it on to the real server, through this machine's
  *  system proxy if it has one, which may be a tunnel somebody is using */
 async function start(t: TestContext, options: StartOptions = {}): Promise<Tunnel> {
   const tunnel = await startTunnel({
     proxyHost: '127.0.0.1',
-    ...(options.configDir === undefined ? { caDir: CA_DIR } : {}),
+    caDir: CA_DIR,
     ...options,
   })
   t.after(() => tunnel.stop())
@@ -119,7 +118,8 @@ function fileState(path: string): { bytes: Buffer; mode: number; mtimeMs: number
 }
 
 test('startTunnel listens on two free ports, and stop() closes both and removes its temporary directory', async (t) => {
-  // No caDir: the default, a new directory with a new CA in it
+  // No caDir: the default, a new directory, and the machine's CA, which setup.ts pinned
+  // TUNNEL_CA_DIR for
   const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => tunnel.stop())
   const { proxyPort, adminPort, configDir } = tunnel
@@ -129,7 +129,7 @@ test('startTunnel listens on two free ports, and stop() closes both and removes 
   // A new tunnel-XXXXXX under os.tmpdir(), its symlinks resolved, as a given one's would be
   assert.equal(dirname(configDir), realpathSync(tmpdir()))
   assert.match(basename(configDir), /^tunnel-/)
-  assert.equal(tunnel.caFile, join(configDir, 'ca.pem'))
+  assert.equal(tunnel.caFile, join(realpathSync(process.env.TUNNEL_CA_DIR!), 'ca.pem'))
 
   // The admin port answers, over that directory; the proxy port too, with its own page: the
   // certificate a device installs
@@ -176,58 +176,40 @@ test('a given configDir is used as it is and kept, and no tunnel.pid is written'
   // what the handle says of itself is there to read all the same
   await tunnel.stop()
   assert.equal(tunnel.configDir, dir)
-  assert.equal(tunnel.caFile, join(dir, 'ca.pem'))
-  // Kept, with what serve would have written into it, its own new CA among them; and no record of
-  // a server in the background, which `tunnel stop` would find and signal
-  for (const file of ['config.json', 'ca.pem', 'ca-key.pem']) {
-    assert.ok(existsSync(join(dir, file)), file)
-  }
+  assert.equal(tunnel.caFile, join(realpathSync(CA_DIR), 'ca.pem'))
+  // Kept, with what serve would have written into it, but for the CA, which is the machine's; and
+  // no record of a server in the background, which `tunnel stop` would find and signal
+  assert.ok(existsSync(join(dir, 'config.json')))
+  assert.equal(existsSync(join(dir, 'ca.pem')), false)
   assert.equal(existsSync(join(dir, 'tunnel.pid')), false)
 })
 
-test('caDir copies that CA into the temporary directory and leaves the source as it was', async (t) => {
-  // A CA of this test's own, its key readable by anyone, as a careless copy would leave it
-  const source = tmpDir(t)
-  for (const file of ['ca.pem', 'ca-key.pem']) copyFileSync(join(CA_DIR, file), join(source, file))
-  chmodSync(join(source, 'ca-key.pem'), 0o644)
-  const before = ['ca.pem', 'ca-key.pem'].map((file) => fileState(join(source, file)))
+test('caDir is the CA used where it is, with either configDir, and stop() leaves it', async (t) => {
+  // A CA of this test's own
+  const mine = tmpDir(t)
+  for (const file of ['ca.pem', 'ca-key.pem']) copyFileSync(join(CA_DIR, file), join(mine, file))
+  const before = ['ca.pem', 'ca-key.pem'].map((file) => fileState(join(mine, file)))
 
-  const tunnel = await start(t, { caDir: source })
-  const key = join(tunnel.configDir, 'ca-key.pem')
-  assert.deepEqual(readFileSync(tunnel.caFile), before[0]!.bytes)
-  assert.deepEqual(readFileSync(key), before[1]!.bytes)
-  assert.equal(statSync(key).mode & 0o777, 0o600)
-  // That CA is the one it signs with
-  assert.equal((await tunnel.status()).ca_fingerprint, CA.fingerprint())
-
-  await tunnel.stop()
-  const after = ['ca.pem', 'ca-key.pem'].map((file) => fileState(join(source, file)))
+  const temporary = await start(t, { caDir: mine })
+  const given = await start(t, { caDir: mine, configDir: tmpDir(t) })
+  for (const tunnel of [temporary, given]) {
+    assert.equal(tunnel.caFile, join(mine, 'ca.pem'))
+    assert.equal((await tunnel.status()).ca_fingerprint, CA.fingerprint())
+    assert.equal((await tunnel.status()).ca_dir, mine)
+  }
+  await temporary.stop()
+  await given.stop()
+  // Read, not written, and still there
+  const after = ['ca.pem', 'ca-key.pem'].map((file) => fileState(join(mine, file)))
   assert.deepEqual(after, before)
-})
 
-test('caDir is refused with a configDir, and without ca.pem or ca-key.pem, leaving no directory behind', async (t) => {
-  const certificateOnly = tmpDir(t)
-  copyFileSync(join(CA_DIR, 'ca.pem'), join(certificateOnly, 'ca.pem'))
-  const keyOnly = tmpDir(t)
-  copyFileSync(join(CA_DIR, 'ca-key.pem'), join(keyOnly, 'ca-key.pem'))
-  const configDir = join(tmpDir(t), 'config')
-  // Last: the directories above are not the tunnel's to leave behind
-  const tmp = inTmpdir(t)
-
-  await assert.rejects(
-    startTunnel({ configDir, caDir: CA_DIR }),
-    tunnelError(
-      400,
-      'caDir goes with the temporary configDir: a given configDir has a CA of its own',
-    ),
-  )
-  await assert.rejects(startTunnel({ caDir: keyOnly }), tunnelError(400, `no ca.pem in ${keyOnly}`))
-  await assert.rejects(
-    startTunnel({ caDir: certificateOnly }),
-    tunnelError(400, `no ca-key.pem in ${certificateOnly}`),
-  )
-  assert.equal(existsSync(configDir), false)
-  assert.deepEqual(readdirSync(tmp), [])
+  // A directory with no CA in it gets one, made there, which outlives the tunnel
+  const empty = join(tmpDir(t), 'ca')
+  const made = await start(t, { caDir: empty })
+  const fingerprint = (await made.status()).ca_fingerprint
+  await made.stop()
+  assert.equal(new CertificateAuthority(Paths.inOneDirectory(empty)).fingerprint(), fingerprint)
+  assert.equal(statSync(join(empty, 'ca-key.pem')).mode & 0o777, 0o600)
 })
 
 // dataDir is --data-dir: the recordings go there, with either configDir, and stay when stop()

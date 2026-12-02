@@ -2,8 +2,10 @@
 //
 // A device installs `ca.pem` once and from then on trusts the certificates this
 // module mints, which is what lets the proxy read the HTTPS traffic it is asked to
-// decrypt. The CA lives in the config directory because it is a long lived
-// identity: wiping runtime state must not force every device to install a new one.
+// decrypt. The CA lives in a directory of its own, the user-level config directory
+// unless told otherwise (config.ts, resolvePaths), because it is a long lived identity
+// and the machine's rather than a project's: a device installs it once, and goes on
+// trusting every tunnel started on this machine, from whichever directory.
 //
 // Leaf certificates are minted per host on first use and kept in memory only. They
 // all share one RSA key, the way Charles does it: generating a 2048 bit key costs
@@ -12,11 +14,23 @@
 // module-level singleton, and `tunnel serve` makes one.
 //
 // The certificates are put together by hand, out of the DER in certs-der.ts, and
-// the CA in the config directory is loaded as it is, whatever made it: the devices
-// that trust it go on trusting what tunnel signs.
+// the CA in its directory is loaded as it is, whatever made it: the devices that
+// trust it go on trusting what tunnel signs.
 import { X509Certificate, createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto'
-import { closeSync, existsSync, fchmodSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fchmodSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { hostname } from 'node:os'
+import { join } from 'node:path'
 import { createSecureContext, type SecureContext } from 'node:tls'
 import {
   OID,
@@ -53,6 +67,10 @@ export const LEAF_VALIDITY_MS = 398 * 86_400_000
 /** notBefore is back-dated by this much: a phone whose clock runs a few minutes slow would
  *  otherwise reject a certificate minted a moment ago as not yet valid */
 export const CLOCK_SKEW_MS = 5 * 60_000
+/** How long a tunnel waits for another one that is making or taking over the CA, before it gives
+ *  up; and how old that one's lock has to be to count as left behind by a process that died */
+export const CA_LOCK_WAIT_MS = 30_000
+export const CA_LOCK_STALE_MS = 10_000
 /** What a decrypted connection is offered: the proxy parses HTTP/1.1 only, and a client that wanted
  *  h2 falls back */
 export const ALPN_PROTOCOLS: readonly string[] = Object.freeze(['http/1.1'])
@@ -67,7 +85,7 @@ export interface CaInfo {
   /** UTC, whole seconds, ISO 8601 with +00:00 for the zone: '2026-10-11T03:32:19+00:00' */
   not_before: string
   not_after: string
-  /** paths.caFile */
+  /** paths.caFile: in paths.ca_dir */
   ca_file: string
   /** paths.caKeyFile */
   ca_key_file: string
@@ -141,8 +159,10 @@ export class CertificateAuthority {
 
   // ---- The CA itself
 
-  /** Load ca.pem and ca-key.pem; when either is missing, generate both. Loaded once, then kept in
-   *  memory. A CA that cannot be loaded throws, and is not remembered: the next call tries again */
+  /** Load ca.pem and ca-key.pem from the CA's directory. When either is missing there, the CA in
+   *  the config directory is taken over, copied in, as the machine's, and when there is none there
+   *  either both are generated. Loaded once, then kept in memory. A CA that cannot be loaded
+   *  throws, and is not remembered: the next call tries again */
   ensure(): void {
     this.#ensure()
   }
@@ -150,10 +170,59 @@ export class CertificateAuthority {
   /** ensure() for the methods here, which need what it loaded or made: this one returns it */
   #ensure(): Identity {
     if (this.#identity === null) {
-      const existing = existsSync(this.paths.caFile) && existsSync(this.paths.caKeyFile)
-      this.#identity = existing ? this.#load() : this.#create()
+      const { ca_dir: caDir, config_dir: configDir } = this.paths
+      if (hasCa(caDir)) {
+        this.#identity = this.#load(caDir)
+        this.#compareWithProject(this.#identity)
+      } else {
+        // Two tunnels started at once on a machine with no CA yet would each make one, and the
+        // one whose files lost would sign with a CA no device can install: whoever holds the lock
+        // makes it or takes it over, and whoever waited loads that
+        this.#identity = underLock(caDir, () => {
+          if (hasCa(caDir)) return this.#load(caDir)
+          if (configDir !== caDir && hasCa(configDir)) return this.#takeOver(configDir)
+          return this.#create()
+        })
+      }
     }
     return this.#identity
+  }
+
+  /** The CA a project's config directory had before the CA went to a directory of its own, copied
+   *  into that directory as the machine's: the devices that trust it need not install another.
+   *  Loaded from where it is first, so that a damaged one is refused there, and nothing copied */
+  #takeOver(configDir: string): Identity {
+    const identity = this.#load(configDir)
+    this.#write(identity.certificate, identity.key)
+    log.info(
+      `Took the CA in ${configDir} over as this machine's (${identity.certificate.fingerprint256}): ` +
+        `copied to ${this.paths.ca_dir}, where every tunnel started here finds it`,
+    )
+    return identity
+  }
+
+  /** A project whose config directory holds a CA other than the machine's, which it no longer signs
+   *  with: said at every start, since a device that trusts only that one fails every HTTPS request
+   *  until it installs this one, or until the project is started with that directory as its CA's,
+   *  which is the way to keep it. A ca.pem there that cannot be read is no CA to compare */
+  #compareWithProject(identity: Identity): void {
+    const { ca_dir: caDir, config_dir: configDir } = this.paths
+    if (configDir === caDir || !hasCa(configDir)) return
+    let theirs: string
+    try {
+      theirs = new X509Certificate(readFileSync(join(configDir, 'ca.pem'))).fingerprint256
+    } catch {
+      return
+    }
+    const ours = identity.certificate.fingerprint256
+    if (theirs === ours) return
+    log.warning(
+      `${configDir} holds a CA of its own (${theirs}), but tunnel signs with this machine's, in ` +
+        `${caDir} (${ours}). A device that trusts only the first has to install the second, ` +
+        `unless this project keeps its own: start it with --ca-dir ${configDir} (caDir in the ` +
+        `library, or TUNNEL_CA_DIR). Delete ca.pem and ca-key.pem from ${configDir} to stop ` +
+        'this warning.',
+    )
   }
 
   /** ensure(), then the CA certificate devices install. The same object until reset() */
@@ -183,28 +252,28 @@ export class CertificateAuthority {
     return this.#identity.certificate
   }
 
-  /** The CA in the two files, which it leaves as they are. Throws when either cannot be read or
-   *  parsed, or holds a key that is not RSA. It checks nothing more: not that the key goes with
-   *  the certificate, that the certificate is a CA's, or that it is still valid */
-  #load(): Identity {
+  /** The CA in the two files in directory, which it leaves as they are. Throws when either cannot
+   *  be read or parsed, or holds a key that is not RSA. It checks nothing more: not that the key
+   *  goes with the certificate, that the certificate is a CA's, or that it is still valid */
+  #load(directory: string): Identity {
     let certificate: X509Certificate
     let subject: Buffer
     let publicKey: KeyObject
     try {
-      certificate = new X509Certificate(readFileSync(this.paths.caFile))
+      certificate = new X509Certificate(readFileSync(join(directory, 'ca.pem')))
       // What the leaves take from it is read here too: X509Certificate takes some certificates
       // these cannot be read out of, such as one in BER or one for a key OpenSSL does not know,
       // and such a ca.pem is as unusable as one that does not parse
       subject = tbsFields(certificate.raw).subject
       publicKey = certificate.publicKey
     } catch (error) {
-      throw cannotLoad(this.paths.config_dir, `ca.pem: ${messageOf(error)}`)
+      throw cannotLoad(directory, `ca.pem: ${messageOf(error)}`)
     }
     let key: KeyObject
     try {
-      key = createPrivateKey(readFileSync(this.paths.caKeyFile))
+      key = createPrivateKey(readFileSync(join(directory, 'ca-key.pem')))
     } catch (error) {
-      throw cannotLoad(this.paths.config_dir, `ca-key.pem: ${messageOf(error)}`)
+      throw cannotLoad(directory, `ca-key.pem: ${messageOf(error)}`)
     }
     // The key that signs the leaves, and the certificate's, which devices check them with
     for (const [file, held] of [
@@ -213,7 +282,7 @@ export class CertificateAuthority {
     ] as const) {
       if (held.asymmetricKeyType !== 'rsa') {
         throw cannotLoad(
-          this.paths.config_dir,
+          directory,
           `${file} holds an ${held.asymmetricKeyType} key, and tunnel signs with RSA keys only`,
         )
       }
@@ -257,14 +326,24 @@ export class CertificateAuthority {
     )
     const certificate = new X509Certificate(signCertificate(tbs, privateKey))
 
-    this.paths.create()
-    writeFileSync(this.paths.caFile, certificate.toString())
-    writePrivateKey(
-      this.paths.caKeyFile,
-      String(privateKey.export({ type: 'pkcs8', format: 'pem' })),
-    )
-    log.info(`Generated a new CA in ${this.paths.config_dir}`)
+    this.#write(certificate, privateKey)
+    log.info(`Generated a new CA in ${this.paths.ca_dir}`)
     return { certificate, key: privateKey, subject, keyId }
+  }
+
+  /** Both files written over in the CA's directory, made first if need be: the key, then the
+   *  certificate, renamed into place, so that a tunnel that finds a ca.pem finds the key with it */
+  #write(certificate: X509Certificate, key: KeyObject): void {
+    mkdirSync(this.paths.ca_dir, { recursive: true })
+    writePrivateKey(this.paths.caKeyFile, String(key.export({ type: 'pkcs8', format: 'pem' })))
+    const partial = `${this.paths.caFile}.${process.pid}.tmp`
+    writeFileSync(partial, certificate.toString())
+    try {
+      renameSync(partial, this.paths.caFile)
+    } catch (error) {
+      rmSync(partial, { force: true })
+      throw error
+    }
   }
 
   // ---- Leaves
@@ -412,6 +491,57 @@ function writePrivateKey(path: string, pem: string): void {
     writeFileSync(fd, pem)
   } finally {
     closeSync(fd)
+  }
+}
+
+/** Whether directory holds both of a CA's files */
+function hasCa(directory: string): boolean {
+  return existsSync(join(directory, 'ca.pem')) && existsSync(join(directory, 'ca-key.pem'))
+}
+
+/**
+ * work(), while this process alone holds the lock on the CA's directory: a directory made in it,
+ * which mkdir makes or refuses in one step. Another process holding it is waited for, a few times
+ * a second; one whose lock is older than CA_LOCK_STALE_MS died holding it, which nothing else
+ * would clear, so it is taken. Synchronous, as everything else here is: a CA is made in well under
+ * a second, and at startup.
+ */
+function underLock<T>(directory: string, work: () => T): T {
+  mkdirSync(directory, { recursive: true })
+  const lock = join(directory, '.ca.lock')
+  const deadline = Date.now() + CA_LOCK_WAIT_MS
+  for (;;) {
+    try {
+      mkdirSync(lock)
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (lockAge(lock) > CA_LOCK_STALE_MS) {
+      rmSync(lock, { recursive: true, force: true })
+      continue
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Another tunnel has been making the CA in ${directory} for ${CA_LOCK_WAIT_MS / 1000}s; ` +
+          `if none is starting, remove ${lock}`,
+      )
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+  }
+  try {
+    return work()
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
+}
+
+/** How long ago the lock was made; 0 when it is gone already, so that the caller tries again */
+function lockAge(lock: string): number {
+  try {
+    return Date.now() - statSync(lock).mtimeMs
+  } catch {
+    return 0
   }
 }
 

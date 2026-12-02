@@ -131,6 +131,7 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
   const paths = resolvePaths({
     configDir: (args.config_dir as string | null) ?? undefined,
     dataDir: (args.data_dir as string | null) ?? undefined,
+    caDir: (args.ca_dir as string | null) ?? undefined,
     env: deps.env,
     cwd: deps.cwd,
   })
@@ -211,9 +212,11 @@ async function serveBackground(
 ): Promise<number> {
   const configDir = args.config_dir as string | null
   const dataDir = args.data_dir as string | null
+  const caDir = args.ca_dir as string | null
   const paths = resolvePaths({
     configDir: configDir ?? undefined,
     dataDir: dataDir ?? undefined,
+    caDir: caDir ?? undefined,
     env: deps.env,
     cwd: deps.cwd,
   })
@@ -246,6 +249,7 @@ async function serveBackground(
   ]
   if (configDir) command.push('--config-dir', configDir)
   if (dataDir) command.push('--data-dir', dataDir)
+  if (caDir) command.push('--ca-dir', caDir)
 
   const log = openSync(paths.logFile, 'a')
   let offset: number
@@ -357,6 +361,7 @@ export async function cmdStatus(args: Args, io: CliIo, deps: CliDeps): Promise<v
     upstreamOf(answer),
   )
   lines.push(`  config: ${answer.config_dir}  state: ${answer.state_dir}  data: ${answer.data_dir}`)
+  lines.push(`  CA:     ${answer.ca_dir}`)
   lines.push(`  log:    ${paths.logFile}`)
   // Which recordings this run replays and records into: what a test run switches, and the first
   // thing to check when a replay answers 404

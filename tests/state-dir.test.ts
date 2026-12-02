@@ -157,11 +157,13 @@ test('a data directory given moves the data alone', (t) => {
     config_dir: join(home, '.config/tunnel'),
     state_dir: join(home, '.local/state/tunnel'),
     data_dir: join(tmp, 'shared'),
+    ca_dir: join(home, '.config/tunnel'),
   })
   assert.deepEqual(resolvePaths({ ...where, configDir: 'one' }).describe(), {
     config_dir: join(tmp, 'one'),
     state_dir: join(tmp, 'one'),
     data_dir: join(tmp, 'shared'),
+    ca_dir: join(home, '.config/tunnel'),
   })
   assert.equal(
     resolvePaths({ ...where, dataDir: '~/recordings' }).data_dir,
@@ -207,13 +209,16 @@ test('requests are state not config', async (t) => {
 })
 
 // The CA is a long lived identity: config, not state, so wiping state keeps it
-test('the CA files live next to the config', (t) => {
-  const { tmp } = isolatedHome(t)
+test('the CA files live next to the config in one directory, and with the machine otherwise', (t) => {
+  const { tmp, home, context } = isolatedHome(t)
 
   const paths = Paths.inOneDirectory(tmp)
-
   assert.equal(paths.caFile, join(tmp, 'ca.pem'))
   assert.equal(paths.caKeyFile, join(tmp, 'ca-key.pem'))
+
+  const resolved = resolvePaths({ ...context, configDir: tmp })
+  assert.equal(resolved.caFile, join(home, '.config/tunnel/ca.pem'))
+  assert.equal(resolved.caKeyFile, join(home, '.config/tunnel/ca-key.pem'))
 })
 
 // Has to be queryable, or "where did my mocks go" has nowhere to start
@@ -228,6 +233,7 @@ test('manager reports where it writes', (t) => {
     config_dir: join(tmp, 'state'),
     state_dir: join(tmp, 'state'),
     data_dir: join(tmp, 'state'),
+    ca_dir: join(context.home, '.config/tunnel'),
   })
 })
 

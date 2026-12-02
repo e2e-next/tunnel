@@ -127,16 +127,18 @@ other rule: `mode` is `script`, and `matched_by` the key.
 
 With no options, both ports are free ones the system picks, the proxy port
 listens on every interface as `tunnel serve`'s does, and the files go into a
-new `<os.tmpdir()>/tunnel-XXXXXX` with a new CA. `proxyHost: '127.0.0.1'` is
+new `<os.tmpdir()>/tunnel-XXXXXX`, signed with this machine's CA as `tunnel
+serve`'s are. `proxyHost: '127.0.0.1'` is
 enough for a simulator, an emulator and CI — the iOS simulator shares the
 Mac's loopback, and `10.0.2.2` is that loopback from the Android emulator — and
 macOS then never asks whether to accept incoming connections; only a device on
 the network needs the default. `proxyPort` and `adminPort` pin the ports.
 
-A simulator or a device that already trusts a CA keeps decrypting when the
-tunnel signs with that one: `caDir` copies `ca.pem` and `ca-key.pem` out of a
-directory, a project's `.tunnel/` or `~/.config/tunnel/`, into the temporary
-one, and leaves the originals as they were. `configDir` runs it in a directory
+The CA is looked for as `tunnel serve` looks for it: `caDir`, then
+`TUNNEL_CA_DIR`, then the user config directory (`~/.config/tunnel/`), and made
+there on first use. A simulator or a device that trusts this machine's CA
+therefore decrypts with no option given; `caDir` names another directory, used
+where it is, with either `configDir`, and `stop()` leaves it. `configDir` runs it in a directory
 you name instead, as `--config-dir` does, and keeps it: the rules and settings
 it writes land in its `config.json` as the CLI's would, a function rule taking
 out the stored rule with its key included. Give it a directory that is the
@@ -174,8 +176,7 @@ came — a sentence, or a 422's list of issues — and the message is the senten
 or each issue as `<field>: <msg>`, joined by `; `. The library's own refusals
 are `TunnelError`s as well: 400 for an option it does not know — a misspelt one
 is refused rather than ignored, as the API refuses a field it does not know —
-and for arguments it cannot take, such as `caDir` together with `configDir`, a
-handler that is not a function, or a function rule given another `mode` or a
+and for arguments it cannot take, such as a handler that is not a function, or a function rule given another `mode` or a
 `script`; 503 once stopped. A port that cannot be listened on rejects with
 Node's own error, `code` `EADDRINUSE`.
 

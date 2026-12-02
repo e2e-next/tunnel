@@ -677,6 +677,7 @@ test('health ends with the route the upstream traffic takes', async (t) => {
     'config_dir',
     'state_dir',
     'data_dir',
+    'ca_dir',
     'mocks',
     'exchanges',
     'first_seq',

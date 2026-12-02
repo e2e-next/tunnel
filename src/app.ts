@@ -176,7 +176,7 @@ export async function startAdminServer(
   const { paths } = deps.manager
   log.info(
     `tunnel ${VERSION} starting\n  config: ${paths.config_dir}\n  state:  ${paths.state_dir}\n` +
-      `  data:   ${paths.data_dir}\n  CA:     ${deps.ca.fingerprint()}`,
+      `  data:   ${paths.data_dir}\n  CA:     ${deps.ca.fingerprint()} in ${paths.ca_dir}`,
   )
 
   const graceMs = options.graceMs ?? GRACEFUL_SHUTDOWN_MS

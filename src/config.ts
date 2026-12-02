@@ -33,6 +33,8 @@ export interface PathContext {
   configDir?: string
   /** tunnel serve --data-dir: the data directory, wherever the other two went, when non-empty */
   dataDir?: string
+  /** tunnel serve --ca-dir: where the CA lives, wherever the rest went, when non-empty */
+  caDir?: string
   env: Readonly<Record<string, string | undefined>> // process.env
   cwd: string // process.cwd()
   platform: NodeJS.Platform // process.platform
@@ -40,13 +42,18 @@ export interface PathContext {
 }
 
 /**
- * The three kinds of files tunnel owns, and nothing else. Frozen.
+ * The kinds of files tunnel owns, and nothing else. Frozen.
  *
- * config is long lived and worth keeping (the mock rules and the CA identity),
- * state is throwaway runtime bookkeeping, data is recorded traffic. They are
- * three separate directories at the user level so that a wipe of the state
- * directory never takes the CA with it; inside a project's `.tunnel/` they all
- * collapse into that one directory, which is what makes it easy to delete.
+ * config is long lived and worth keeping (the mock rules), state is throwaway
+ * runtime bookkeeping, data is recorded traffic. They are three separate
+ * directories at the user level so that a wipe of the state directory never
+ * takes the rules with it; inside a project's `.tunnel/` they all collapse into
+ * that one directory, which is what makes it easy to delete.
+ *
+ * The CA is the fourth, and goes with the machine rather than the project: a
+ * device that trusts it once goes on trusting every tunnel started here, from
+ * whichever directory. resolvePaths puts it in the user-level config directory
+ * unless told otherwise; Paths made by hand keep it in config_dir.
  *
  * The directories are stored fields, under the names health reports them by;
  * the files in them are worked out by camelCase getters.
@@ -55,16 +62,18 @@ export class Paths {
   readonly config_dir: string
   readonly state_dir: string
   readonly data_dir: string
+  readonly ca_dir: string
 
-  constructor(dirs: { config_dir: string; state_dir: string; data_dir: string }) {
+  constructor(dirs: { config_dir: string; state_dir: string; data_dir: string; ca_dir?: string }) {
     this.config_dir = dirs.config_dir
     this.state_dir = dirs.state_dir
     this.data_dir = dirs.data_dir
+    this.ca_dir = dirs.ca_dir ?? dirs.config_dir
     Object.freeze(this)
   }
 
   /**
-   * All three in one directory, made absolute and with symlinks resolved: an
+   * All four in one directory, made absolute and with symlinks resolved: an
    * explicit --config-dir, or .tunnel/.
    *
    * Made absolute here: these paths are reported by health, by `tunnel ls` and
@@ -94,13 +103,18 @@ export class Paths {
     return join(this.config_dir, 'config.json')
   }
 
+  /** These paths with the CA somewhere else, made absolute as inOneDirectory makes its directory */
+  withCaDir(directory: string, context: Partial<Pick<PathContext, 'cwd' | 'home'>> = {}): Paths {
+    return new Paths({ ...this.describe(), ca_dir: absoluteDirectory(directory, context) })
+  }
+
   /** The CA certificate devices install; certs.ts creates it on first use */
   get caFile(): string {
-    return join(this.config_dir, 'ca.pem')
+    return join(this.ca_dir, 'ca.pem')
   }
 
   get caKeyFile(): string {
-    return join(this.config_dir, 'ca-key.pem')
+    return join(this.ca_dir, 'ca-key.pem')
   }
 
   /** The request log, one JSON exchange per line, appended to as they arrive */
@@ -118,7 +132,8 @@ export class Paths {
     return join(this.state_dir, 'tunnel.log')
   }
 
-  /** mkdir -p for config, state and data, in that order */
+  /** mkdir -p for config, state and data, in that order. The CA's directory is certs.ts's to make,
+   *  when it writes a CA there */
   create(): void {
     for (const directory of [this.config_dir, this.state_dir, this.data_dir]) {
       mkdirSync(directory, { recursive: true })
@@ -126,8 +141,13 @@ export class Paths {
   }
 
   /** Shape reported by `GET /__admin__/health` and printed by `tunnel ls` */
-  describe(): { config_dir: string; state_dir: string; data_dir: string } {
-    return { config_dir: this.config_dir, state_dir: this.state_dir, data_dir: this.data_dir }
+  describe(): { config_dir: string; state_dir: string; data_dir: string; ca_dir: string } {
+    return {
+      config_dir: this.config_dir,
+      state_dir: this.state_dir,
+      data_dir: this.data_dir,
+      ca_dir: this.ca_dir,
+    }
   }
 }
 
@@ -260,13 +280,24 @@ function userPaths(
  * configDir or variable counts as not given, all the way down to the user
  * level. context.dataDir (`tunnel serve --data-dir`) then moves the data
  * directory alone, whichever level the rest came from.
+ *
+ * The CA's directory is looked for on its own, whichever level the rest came
+ * from: context.caDir (`tunnel serve --ca-dir`), then TUNNEL_CA_DIR, then the
+ * user-level config directory. One CA a machine, so that a device installs it
+ * once, rather than once for every project's `.tunnel/`.
  */
 export function resolvePaths(context: Partial<PathContext> = {}): Paths {
-  const paths = configuredPaths(context)
-  return context.dataDir ? paths.withDataDir(context.dataDir, context) : paths
+  const configured = configuredPaths(context)
+  const paths = context.dataDir ? configured.withDataDir(context.dataDir, context) : configured
+  const env = context.env ?? process.env
+  const given = context.caDir || env.TUNNEL_CA_DIR
+  if (given) return paths.withCaDir(given, context)
+  const user = userPaths(env, context.platform ?? process.platform, context)
+  // The user level's config directory as it is, not made absolute, as configuredPaths leaves it
+  return new Paths({ ...paths.describe(), ca_dir: user.config_dir })
 }
 
-/** resolvePaths without the data directory moved */
+/** resolvePaths without the data directory or the CA moved */
 function configuredPaths(context: Partial<PathContext>): Paths {
   if (context.configDir) return Paths.inOneDirectory(context.configDir, context)
 
