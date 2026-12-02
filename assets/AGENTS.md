@@ -35,13 +35,13 @@ server on another port needs no `--base` at all.
 
 Several devices tested at once get a server each, since rules, script state and
 the request log are a server's own: ports and a `--config-dir` of their own,
-the same `ca.pem` and `ca-key.pem` copied into every config directory, and one
-`--data-dir` so that they all replay the same recordings. Address each one with
+and one `--data-dir` so that they all replay the same recordings. They all sign
+with the machine's one CA, so a device that trusts it works with any of them. Address each one with
 `--base` or `TUNNEL_BASE`.
 
 `tunnel serve` prints the LAN address to set as the device's proxy and the CA
 fingerprint; `GET /__admin__/health` reports the same under `proxy`, along with
-the version and the three directories. The panel at <http://127.0.0.1:8000/>
+the version and the four directories. The panel at <http://127.0.0.1:8000/>
 (five pages: Connect, Traffic, Rules, Recordings, Settings) is for people; you
 do not need it.
 
@@ -428,13 +428,16 @@ rather than pasting them; the draft goes to a public tracker.
   CLI and sent over the API (`-d @file`, `--script`, `json_file`,
   `script_file`), so a server started from any directory behaves the same and
   an npm-installed tunnel with no checkout behind it does too.
-- **Three kinds of files**: config (`config.json`, the CA), state
-  (`requests.jsonl`, `tunnel.pid`, `tunnel.log`) and data (`recordings/`). An
-  explicit `--config-dir` or `TUNNEL_CONFIG_DIR`, or a `.tunnel/` found
-  upwards from the start directory, puts all three in that one directory;
-  otherwise they split across `~/.config/tunnel/`, `~/.local/state/tunnel/` and
-  `~/.local/share/tunnel/` (`%APPDATA%` and `%LOCALAPPDATA%` on Windows). The
-  first line of `tunnel ls` and `GET /__admin__/health` both report all three.
+- **Four kinds of files**: config (`config.json`), state (`requests.jsonl`,
+  `tunnel.pid`, `tunnel.log`), data (`recordings/`) and the CA (`ca.pem`,
+  `ca-key.pem`). An explicit `--config-dir` or `TUNNEL_CONFIG_DIR`, or a
+  `.tunnel/` found upwards from the start directory, puts the first three in
+  that one directory; otherwise they split across `~/.config/tunnel/`,
+  `~/.local/state/tunnel/` and `~/.local/share/tunnel/` (`%APPDATA%` and
+  `%LOCALAPPDATA%` on Windows). The CA is the machine's, in the user config
+  directory wherever the rest went (`--ca-dir` or `TUNNEL_CA_DIR` moves it), so a
+  device installs it once. The first line of `tunnel ls` and `GET
+  /__admin__/health` both report all four.
 - **The two ports are bound on purpose.** The admin port (panel, API, script
   execution) stays on 127.0.0.1; the proxy port binds every interface because a
   real device has to reach it over Wi-Fi, carries traffic only, and accepts

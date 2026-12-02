@@ -62,13 +62,12 @@ port from there, so a server started on another port is found without passing
 
 A server's rules, script state, request log and faults are its own, so devices
 tested side by side get a server each, on ports and a config directory of their
-own. What they share, the CA and the recordings, is set up before they start:
+own. What they share is the CA, which is the machine's, and the recordings:
 
 ```bash
 for n in 1 2 3; do
   dir=.tunnel/device-$n
   mkdir -p $dir
-  cp .tunnel/ca.pem .tunnel/ca-key.pem $dir/    # the CA the devices trust
   tunnel serve --background --config-dir $dir --data-dir .tunnel \
     --admin-port 800$n --proxy-port 889$n
   TUNNEL_BASE=http://127.0.0.1:800$n tunnel mode replay --session acct_a
@@ -78,10 +77,11 @@ TUNNEL_BASE=http://127.0.0.1:8001 tunnel recordings import tests/mocks/recording
 for n in 1 2 3; do TUNNEL_CONFIG_DIR=.tunnel/device-$n tunnel stop; done
 ```
 
-- **The CA.** A config directory gets a CA of its own the first time a server
-  starts there, so the pair the devices trust goes in before that: `tunnel ca
-  info` names the files of the one in use, and in CI it is the pair the image
-  was built with. Each server prints the fingerprint it signs with.
+- **The CA.** Every server on the machine signs with the one CA in the user
+  config directory, whatever its `--config-dir`, so a device that trusts it
+  works with any of them; `tunnel ca info` names its files. In CI, point
+  `TUNNEL_CA_DIR` (or `--ca-dir`) at the pair the image was built with. Each
+  server prints the fingerprint it signs with.
 - **The recordings.** `--data-dir` keeps every server's recordings in one
   place, `.tunnel/recordings/` above, so what one imports, all of them replay. A
   server reads a session once and keeps it, and sees it change when another

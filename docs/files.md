@@ -2,13 +2,13 @@
 
 📖 [中文](zh-CN/files.md)
 
-tunnel owns three kinds of files and touches nothing else on your disk:
-**config** (`config.json`, `ca.pem`, `ca-key.pem`), **state**
-(`requests.jsonl`, and `tunnel.pid` and `tunnel.log` once one was started in
-the background) and **data** (`recordings/`).
+tunnel owns four kinds of files and touches nothing else on your disk:
+**config** (`config.json`), **state** (`requests.jsonl`, and `tunnel.pid` and
+`tunnel.log` once one was started in the background), **data**
+(`recordings/`) and **the CA** (`ca.pem`, `ca-key.pem`).
 
-Where they go is chosen the way git chooses a config: explicit first, then the
-project, then you.
+Where the first three go is chosen the way git chooses a config: explicit
+first, then the project, then you.
 
 1. `--config-dir` on `tunnel serve`, or `TUNNEL_CONFIG_DIR`
 2. the nearest `.tunnel/`, searching upwards from where the server was started
@@ -29,7 +29,15 @@ macOS gets `~/.config` rather than `~/Library/Application Support` on purpose:
 the latter is the convention for GUI applications with a bundle identifier,
 while command line tools — git and gh among them — live in `~/.config` there
 just as they do on Linux. Keeping config apart from state is what lets you wipe
-the state directory without losing the CA your devices already trust.
+the state directory without losing your rules.
+
+The CA goes with the machine rather than the project: `--ca-dir` on `tunnel
+serve` (`caDir` in the library), or `TUNNEL_CA_DIR`, and otherwise the user
+config directory in the table above, wherever the other three went. A device
+that trusts it once then trusts every tunnel started here, and a project's
+`.tunnel/` holds no private key. A CA an older tunnel left in a project's
+`.tunnel/` is taken over as the machine's when the machine has none yet; [The
+CA certificate](devices.md#the-ca-certificate) has the details.
 
 `--data-dir DIR` on `tunnel serve`, `dataDir` in the library, moves the data
 alone, wherever the other two went: servers that each have a `--config-dir` of
@@ -38,7 +46,7 @@ directory holds a `.changed` file that each write rewrites. A server reads a
 session once and keeps it, and this file is how it notices what another server
 recorded, imported or deleted there.
 
-The server logs all three on startup, the first line of `tunnel ls` prints
+The server logs all four on startup, the first line of `tunnel ls` prints
 them, and `GET /__admin__/health` reports them.
 
 > ⚠️ Recorded calls and proxied responses are captured verbatim, so these files

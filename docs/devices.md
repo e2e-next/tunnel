@@ -26,9 +26,29 @@ and `127.0.0.1:8000` from an iOS simulator, which shares the Mac's loopback.
 ## The CA certificate
 
 tunnel signs the TLS certificates it serves with a certificate authority of its
-own, kept as `ca.pem` and `ca-key.pem` in the config directory. It is generated
-on first use and stays put: a device that trusts it once keeps trusting it, and
-wiping the state directory cannot take it away.
+own, kept as `ca.pem` and `ca-key.pem`. There is one for the machine, not one
+per project: it lives in the user config directory (`~/.config/tunnel/`,
+`%APPDATA%\tunnel` on Windows) whichever config directory a server uses, so a
+device that trusts it once trusts every tunnel started on this machine — from
+any project's `.tunnel/`, with any `--config-dir`, one per device side by side.
+It is generated on first use and stays put: deleting a project's `.tunnel/` or
+wiping the state directory cannot take it away. `--ca-dir DIR` on `tunnel
+serve`, or `TUNNEL_CA_DIR`, keeps it somewhere else.
+
+A project whose `.tunnel/` already holds a CA from an older tunnel keeps it:
+when the user config directory has none yet, the first server started there
+copies that one over as the machine's, so the devices that trust it need not
+install another. Once the machine has one, a project's own `ca.pem` is no
+longer signed with, and if it differs, the server says so at every start with
+both fingerprints; a device that trusts only the project's has to install the
+machine's. Delete the project's two files to stop the warning.
+
+Whoever has `ca-key.pem` can read the HTTPS of every device that trusts it:
+keep it out of git and out of anything you hand round. To share one CA across
+several machines, copy both files into each one's CA directory, knowing that.
+When a device stops being used for testing, remove the certificate from it
+(Settings > Security > Encryption & credentials > User credentials on Android,
+the profile under Settings > General > VPN & Device Management on iOS).
 
 ```bash
 tunnel ca info                          # fingerprint, expiry and file paths
@@ -43,7 +63,7 @@ A device that is already proxied through tunnel can open <http://ca.tunnel/>
 for an install page with the steps for each platform; one that is not can fetch
 `http://<this machine>:8890/ca.pem` directly, and <http://127.0.0.1:8000/ca.pem>
 serves the same file. The `ca` commands read the certificate from the running
-server when there is one and from the config directory when there is not, so
+server when there is one and from the CA directory when there is not, so
 setting a device up does not depend on the order you do things in.
 
 Installing is not trusting. These caveats are the same ones Charles has:
