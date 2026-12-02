@@ -218,6 +218,14 @@ const COMMANDS: readonly CommandSpec<CommandHandler>[] = [
           'replay the same recordings',
       },
       {
+        flags: ['--ca-dir'],
+        dest: 'ca_dir',
+        metavar: 'DIR',
+        help:
+          'keep the CA in this directory (default: $TUNNEL_CA_DIR, else the user config ' +
+          'directory, one CA for every tunnel on this machine)',
+      },
+      {
         flags: ['--background'],
         action: 'store_true',
         help:

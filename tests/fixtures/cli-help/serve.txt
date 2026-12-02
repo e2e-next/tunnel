@@ -1,6 +1,6 @@
 usage: tunnel serve [-h] [--base BASE] [--json] [--admin-port PORT]
                     [--proxy-port PORT] [--proxy-host HOST] [--config-dir DIR]
-                    [--data-dir DIR] [--background]
+                    [--data-dir DIR] [--ca-dir DIR] [--background]
 
 options:
   -h, --help            show this help message and exit
@@ -17,5 +17,8 @@ options:
                         directories)
   --data-dir DIR        keep the recordings in this directory instead; tunnels
                         started with the same one replay the same recordings
+  --ca-dir DIR          keep the CA in this directory (default:
+                        $TUNNEL_CA_DIR, else the user config directory, one CA
+                        for every tunnel on this machine)
   --background          start it in a process of its own and return once it
                         answers; `tunnel status` and `tunnel stop` follow it

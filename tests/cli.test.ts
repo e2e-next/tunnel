@@ -622,7 +622,7 @@ test('ca commands work without a running server', async (t) => {
   const cli = cliRunner({
     fetch: globalThis.fetch,
     base: closed,
-    env: { TUNNEL_CONFIG_DIR: join(tmp, 'config') },
+    env: { TUNNEL_CONFIG_DIR: join(tmp, 'config'), TUNNEL_CA_DIR: join(tmp, 'ca') },
     cwd: tmp,
   })
   const exported = join(tmp, 'tunnel-ca.pem')
@@ -630,8 +630,10 @@ test('ca commands work without a running server', async (t) => {
   assert.equal(await cli.run('ca', 'export', '-o', exported), 0)
   assert.equal(await cli.run('ca', 'info'), 0)
 
-  assert.deepEqual(readFileSync(exported), readFileSync(join(tmp, 'config', 'ca.pem')))
-  assert.ok(cli.takeOutput().out.includes(join(tmp, 'config', 'ca.pem')))
+  // The machine's CA, where a server started here would find it, and none in the config directory
+  assert.deepEqual(readFileSync(exported), readFileSync(join(tmp, 'ca', 'ca.pem')))
+  assert.ok(cli.takeOutput().out.includes(join(tmp, 'ca', 'ca.pem')))
+  assert.ok(!existsSync(join(tmp, 'config', 'ca.pem')))
 })
 
 test('ca install hands the certificate to each platform tool', async (t) => {

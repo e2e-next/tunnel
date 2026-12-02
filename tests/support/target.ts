@@ -92,7 +92,8 @@ export function runTunnel(
 /**
  * Starts a real server, as tunnelCommand has it:
  * `tunnel serve --admin-port <freePort()> --proxy-port 0 --proxy-host 127.0.0.1
- * --config-dir <tmpDir(t)>`. It resolves once GET /__admin__/health answers 200, asked every
+ * --config-dir <tmpDir(t)>`, or options.configDir, with options.env on top of tunnelCommand's
+ * environment. It resolves once GET /__admin__/health answers 200, asked every
  * 100 ms for up to 30 s. proxyPort is the port that health reports the proxy listening on: serve
  * opens the proxy port before the admin port, so the first health to answer has it. It rejects
  * when the server cannot start or ends first, with what it wrote to stderr, when it answers
@@ -104,25 +105,29 @@ export function runTunnel(
  */
 export async function startServer(
   t: TestContext,
+  options?: { configDir?: string; env?: Record<string, string> },
 ): Promise<{ adminBase: string; proxyPort: number; configDir: string }> {
   let child: ChildProcess | undefined
   // Before tmpDir(t): after hooks run in the order they were added, and the server stops before
   // its directory goes
   t.after(() => child && stopChild(child))
-  const configDir = tmpDir(t)
+  const configDir = options?.configDir ?? tmpDir(t)
   const port = await freePort()
   const adminBase = `http://127.0.0.1:${port}`
-  const { command, args, env } = tunnelCommand([
-    'serve',
-    '--admin-port',
-    String(port),
-    '--proxy-port',
-    '0',
-    '--proxy-host',
-    '127.0.0.1',
-    '--config-dir',
-    configDir,
-  ])
+  const { command, args, env } = tunnelCommand(
+    [
+      'serve',
+      '--admin-port',
+      String(port),
+      '--proxy-port',
+      '0',
+      '--proxy-host',
+      '127.0.0.1',
+      '--config-dir',
+      configDir,
+    ],
+    options?.env,
+  )
   const server = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
   child = server
   // Both read for as long as it runs: a pipe nobody empties fills up, and the server would hang

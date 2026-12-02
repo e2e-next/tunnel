@@ -3,12 +3,12 @@
 // checks stderr first, so a failure shows what the command said.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { PACKAGE_ROOT } from '../../src/package-info.ts'
 import { freePort } from '../support/ports.ts'
-import { runTunnel, tunnelCommand } from '../support/target.ts'
+import { runTunnel, startServer, tunnelCommand } from '../support/target.ts'
 import { tmpDir } from '../support/tmp.ts'
 
 test('tunnel --version prints "tunnel X.Y.Z" and exits 0', async () => {
@@ -169,4 +169,35 @@ test('serve --background leaves the same pid file on both, and status and stop r
   assert.equal(stopped.code, 0, stopped.stderr)
   assert.ok(stopped.stdout.includes('Stopped tunnel'), stopped.stdout)
   assert.ok(!existsSync(pidFile))
+})
+
+test('servers started from different config directories sign with one CA [slow]', async (t) => {
+  // The machine's CA directory, which TUNNEL_CA_DIR points at here so that the test has one of its
+  // own; with neither it nor --ca-dir, it is the user config directory
+  const caDir = tmpDir(t)
+  const env = { TUNNEL_CA_DIR: caDir }
+  const one = join(tmpDir(t), 'one', '.tunnel')
+  const fingerprint = async (adminBase: string) => {
+    const health = (await (await fetch(`${adminBase}/__admin__/health`)).json()) as {
+      ca_fingerprint: string
+      ca_dir: string
+    }
+    assert.equal(health.ca_dir, realpathSync(caDir))
+    return health.ca_fingerprint
+  }
+
+  // Started at once, on a machine with no CA yet: one is made, and both sign with it
+  const [first, second] = await Promise.all([
+    startServer(t, { configDir: one, env }),
+    startServer(t, { env }),
+  ])
+  const made = await fingerprint(first.adminBase)
+  assert.equal(await fingerprint(second.adminBase), made)
+  assert.ok(existsSync(join(caDir, 'ca.pem')))
+  assert.ok(!existsSync(join(one, 'ca.pem')))
+
+  // A project's directory deleted and the server started again: the same CA
+  rmSync(one, { recursive: true, force: true })
+  const again = await startServer(t, { configDir: one, env })
+  assert.equal(await fingerprint(again.adminBase), made)
 })

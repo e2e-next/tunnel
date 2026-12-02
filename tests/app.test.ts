@@ -55,7 +55,7 @@ test('the server binds the loopback address only and reports the port', async (t
 
 // What is logged on the way up, after the CA was made sure of, and on the way down, after the core
 // was closed
-test('the startup line names the version, the three directories and the CA; close logs tunnel stopped', async (t) => {
+test('the startup line names the version, the three directories and the CA with its own; close logs tunnel stopped', async (t) => {
   const logs = captureLogs(t)
   const env = await startAdminEnv(t)
   const { paths } = env.manager
@@ -68,7 +68,7 @@ test('the startup line names the version, the three directories and the CA; clos
         `  config: ${paths.config_dir}\n` +
         `  state:  ${paths.state_dir}\n` +
         `  data:   ${paths.data_dir}\n` +
-        `  CA:     ${env.ca.fingerprint()}`,
+        `  CA:     ${env.ca.fingerprint()} in ${paths.ca_dir}`,
     ),
     started,
   )

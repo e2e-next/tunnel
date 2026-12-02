@@ -166,8 +166,9 @@ test('a background server starts, reports itself and stops [slow]', async (t) =>
   assert.ok(!existsSync(paths.pidFile))
 })
 
-// --data-dir is read where the command was run, as --config-dir is, and handed to the child
-test('a background server keeps its recordings where --data-dir says [slow]', async (t) => {
+// --data-dir and --ca-dir are read where the command was run, as --config-dir is, and handed to
+// the child
+test('a background server keeps its recordings and its CA where --data-dir and --ca-dir say [slow]', async (t) => {
   const { dir, io, run } = background(t)
   const adminPort = await freePort()
 
@@ -183,6 +184,8 @@ test('a background server keeps its recordings where --data-dir says [slow]', as
       '127.0.0.1',
       '--data-dir',
       'shared',
+      '--ca-dir',
+      'ca',
     ),
     0,
   )
@@ -191,6 +194,8 @@ test('a background server keeps its recordings where --data-dir says [slow]', as
   assert.equal(await run('status'), 0)
   const status = io.takeOutput().out
   assert.ok(status.includes(`config: ${dir}  state: ${dir}  data: ${join(dir, 'shared')}`), status)
+  assert.ok(status.includes(`CA:     ${join(dir, 'ca')}`), status)
+  assert.ok(existsSync(join(dir, 'ca', 'ca.pem')))
   assert.equal(await run('stop'), 0)
 })
 

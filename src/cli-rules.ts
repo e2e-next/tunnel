@@ -40,7 +40,7 @@ interface Mock {
 }
 
 /** tunnel ls: every rule configured, one line each, under the line that says where the server
- *  keeps its config, state and data */
+ *  keeps its config, state, data and CA */
 export async function cmdLs(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
   const base = args.base as string
   const data = await call(deps, 'GET', api(base, '/mocks'))
@@ -48,7 +48,8 @@ export async function cmdLs(args: Args, io: CliIo, deps: CliDeps): Promise<void>
   if (args.json !== true) {
     const health = (await call(deps, 'GET', api(base, '/health'))) as JsonObject
     io.stdout.write(
-      `config: ${health.config_dir}  state: ${health.state_dir}  data: ${health.data_dir}\n`,
+      `config: ${health.config_dir}  state: ${health.state_dir}  data: ${health.data_dir}  ` +
+        `CA: ${health.ca_dir}\n`,
     )
   }
   const lines = mocks.map(

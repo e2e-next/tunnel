@@ -56,7 +56,7 @@ export interface CliRunner {
 
 /**
  * The CLI, ready for a test. fetch is env.fetch (the admin app's request()) or the global fetch;
- * cwd is usually tmpDir(t). env defaults to the directory setup.ts pinned and nothing else, so a
+ * cwd is usually tmpDir(t). env defaults to the directories setup.ts pinned and nothing else, so a
  * TUNNEL_BASE or a COLUMNS in the developer's shell does not reach the test. run defaults to
  * failing at once: no test may start the real xcrun, adb or security. base defaults to BASE; a
  * test that wants nothing to answer gives a port it has closed.
@@ -71,7 +71,10 @@ export function cliRunner(options: {
   const io = captureIo()
   const deps: CliDeps = {
     fetch: (url, init) => Promise.resolve(options.fetch(url, init)),
-    env: options.env ?? { TUNNEL_CONFIG_DIR: process.env.TUNNEL_CONFIG_DIR },
+    env: options.env ?? {
+      TUNNEL_CONFIG_DIR: process.env.TUNNEL_CONFIG_DIR,
+      TUNNEL_CA_DIR: process.env.TUNNEL_CA_DIR,
+    },
     cwd: options.cwd,
     run:
       options.run ??
