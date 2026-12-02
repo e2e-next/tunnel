@@ -365,6 +365,7 @@ export interface RequestFilters {
   last?: number | null
   unmatched?: boolean | null
   encrypted?: boolean | null
+  client?: string | null
   q?: string | null
 }
 
@@ -372,7 +373,17 @@ export interface RequestFilters {
  *  `--since 0` is no --since at all; a flag goes in as 1 */
 export function requestParams(filters: RequestFilters): Record<string, string> {
   const params: Record<string, string> = {}
-  const names = ['each', 'key', 'host', 'since', 'last', 'unmatched', 'encrypted', 'q'] as const
+  const names = [
+    'each',
+    'key',
+    'host',
+    'since',
+    'last',
+    'unmatched',
+    'encrypted',
+    'client',
+    'q',
+  ] as const
   for (const name of names) {
     const value = filters[name]
     if (value) params[name] = value === true ? '1' : String(value)

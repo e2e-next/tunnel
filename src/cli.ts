@@ -282,10 +282,15 @@ const COMMANDS: readonly CommandSpec<CommandHandler>[] = [
         help: 'only tunnels that were not decrypted',
       },
       {
+        flags: ['--client'],
+        metavar: 'ADDRESS',
+        help: "only what came from this client's address",
+      },
+      {
         flags: ['-q', '--keyword'],
         dest: 'q',
         metavar: 'TEXT',
-        help: 'keyword: matches host, path, query, status and rule',
+        help: 'keyword: host, path, query, status, rule or TLS error',
       },
       // No --raw here: these two views print no header or body values, and a flag spelled the
       // same on both would be swallowed by the subcommand's own

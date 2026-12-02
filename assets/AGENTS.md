@@ -124,8 +124,8 @@ host, and between two equally specific patterns the longer one wins.
 Every call is kept on its own, so the second call to an endpoint has its own
 query, body and answer. `tunnel requests` aggregates by endpoint; `--each`
 lists them one by one, narrowed with `--key`, `--host`, `--since SEQ`,
-`--last N`, `--unmatched`, `--encrypted` or `-q KEYWORD`; `tunnel requests show
-SEQ` prints one in full. Printed headers hide `authorization`, `cookie` and the
+`--last N`, `--unmatched`, `--encrypted`, `--client ADDRESS` or `-q KEYWORD`;
+`tunnel requests show SEQ` prints one in full. Printed headers hide `authorization`, `cookie` and the
 rest of `redact_headers`; `show --raw` shows them. `tunnel reset --requests`
 clears the log and prints the seq it stopped at, which is what `--since` takes
 next.
@@ -451,7 +451,10 @@ rather than pasting them; the draft goes to a public tracker.
   Settings > General > About > Certificate Trust Settings, Android 7+ needs
   `<certificates src="user"/>` in the test build's `network_security_config`),
   and the host on the SSL Proxying list. Certificate pinning must be off in the
-  build under test.
+  build under test. When a device refuses tunnel's certificate, the request log
+  has a `tls_failed` row (key `TLS:host:port`) with the client and OpenSSL's
+  reason in `error`, instead of the app's request: look there before deciding a
+  request was never sent.
 - **`--status` is a json rule's status.** It is the status the JSON answer, and
   the `garbage` fault, goes back with; on a passthrough, replay or script rule
   it changes nothing, though `tunnel ls` shows it. For a recorded answer with

@@ -13,7 +13,7 @@ import { Divider } from '../../components/divider'
 import { Subheading } from '../../components/heading'
 import { Text, TextLink } from '../../components/text'
 import type { Exchange } from '../../api/types'
-import { bytes, clock, modeColor, ms, statusColor } from '../../lib/format'
+import { bytes, clock, modeColor, ms, statusColor, tlsReason } from '../../lib/format'
 import { ruleHref } from '../../router'
 import { CopyButton } from '../../ui/copy-button'
 import { CodeBlock } from './code-block'
@@ -29,6 +29,7 @@ export function ExchangeDetail({
   onMock?: (x: Exchange) => void
 }) {
   const tunnel = x.kind === 'connect'
+  const refused = x.kind === 'tls_failed'
   const query = Object.entries(x.request.query)
 
   return (
@@ -39,6 +40,8 @@ export function ExchangeDetail({
             <Badge color="zinc" className="!font-mono">{x.request.method}</Badge>
             {x.response ? (
               <Badge color={statusColor(x.response.status)}>{x.response.status}</Badge>
+            ) : refused ? (
+              <Badge color="rose">TLS failed</Badge>
             ) : (
               <Badge color="zinc">tunnel</Badge>
             )}
@@ -65,7 +68,14 @@ export function ExchangeDetail({
         <DescriptionList className="!text-sm/6">
           <DescriptionTerm>Time</DescriptionTerm>
           <DescriptionDetails className="tabular-nums">{clock(x.time)}</DescriptionDetails>
-          {tunnel ? (
+          {refused ? (
+            <>
+              <DescriptionTerm>Host</DescriptionTerm>
+              <DescriptionDetails className="!font-mono">{x.host}:{x.port}</DescriptionDetails>
+              <DescriptionTerm>Reason</DescriptionTerm>
+              <DescriptionDetails>{tlsReason(x.error)}</DescriptionDetails>
+            </>
+          ) : tunnel ? (
             <>
               <DescriptionTerm>Tunnel</DescriptionTerm>
               <DescriptionDetails className="!font-mono">{x.host}:{x.port}</DescriptionDetails>
@@ -86,11 +96,27 @@ export function ExchangeDetail({
           <DescriptionDetails className="!font-mono break-all">{x.key}</DescriptionDetails>
         </DescriptionList>
 
-        <Subheading level={3} className="mt-8">Answered by</Subheading>
-        <Divider className="mt-3" soft />
-        <AnsweredBy exchange={x} />
+        {refused ? (
+          <>
+            <Text className="!mt-8 !text-sm/6">
+              tunnel was decrypting this host, and the TLS handshake with the client failed, so
+              no request was read. Most often the client refused tunnel's certificate: the CA is
+              not installed or not trusted on the device (see{' '}
+              <TextLink href="#/connect">Connect a device</TextLink>), the app does not trust
+              user-installed CAs, or it pins its own certificate.
+            </Text>
+            <FieldLabel>What OpenSSL said</FieldLabel>
+            <CodeBlock body={x.error} encoding="text" />
+          </>
+        ) : (
+          <>
+            <Subheading level={3} className="mt-8">Answered by</Subheading>
+            <Divider className="mt-3" soft />
+            <AnsweredBy exchange={x} />
+          </>
+        )}
 
-        {tunnel ? (
+        {refused ? null : tunnel ? (
           <Text className="!mt-8 !text-sm/6">
             This host was tunnelled without being decrypted, so tunnel saw bytes rather than
             a request. Add it to the SSL list on{' '}
@@ -127,7 +153,7 @@ export function ExchangeDetail({
         )}
       </div>
 
-      {!tunnel && (
+      {!tunnel && !refused && (
         <footer className="flex flex-wrap gap-3 border-t border-zinc-950/5 p-4 dark:border-white/10">
           {onMock && <Button onClick={() => onMock(x)}>Mock this…</Button>}
           <CopyButton label="Copy as curl" text={curlFor(x)} />

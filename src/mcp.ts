@@ -312,6 +312,7 @@ const REQUEST_FILTERS: readonly string[] = [
   'last',
   'unmatched',
   'encrypted',
+  'client',
   'q',
   'q_body',
 ]
@@ -991,7 +992,9 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
       description:
         'What the client actually called: one row per endpoint with counts, or one row per ' +
         "request with each. unmatched answers 'what have I not mocked yet', since answers 'what " +
-        "arrived after that seq'.",
+        "arrived after that seq'. A tls_failed row is a decrypted host whose TLS failed, its " +
+        "error saying why: most often the client refusing tunnel's certificate (the CA is not " +
+        'installed or not trusted, the app does not trust user CAs, or it pins its own).',
       inputSchema: schema({
         each: field('boolean', 'one row per request instead of the aggregate'),
         key: field('string', 'only this rule key; wildcards allowed'),
@@ -1000,7 +1003,8 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         last: field('integer', 'only the last N entries'),
         unmatched: field('boolean', 'only requests no rule answered'),
         encrypted: field('boolean', 'only tunnels that were not decrypted'),
-        q: field('string', 'keyword: host, path, query, status, rule'),
+        client: field('string', "only what came from this client's address"),
+        q: field('string', 'keyword: host, path, query, status, rule, TLS error'),
         q_body: field('boolean', 'let the keyword search the bodies too'),
       }),
       run: listRequests,

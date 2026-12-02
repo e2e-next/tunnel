@@ -17,7 +17,7 @@ fields it is given; an unknown field is rejected rather than ignored.
 | `POST` | `/__admin__/mocks/apply` | `{"replace": true, "config": {"default_mode": "replay", "session": "acct_a"}, "mocks": [{"key": …}, …]}` | `{"success": true, "applied": ["GET:/v5/feed"], "replaced": true}` — one invalid entry rejects the lot with 400 |
 | `GET` | `/__admin__/export` | `?config=true` for the global settings too | `{"config": {"default_mode": "passthrough", "session": "default"}, "mocks": […]}` |
 | `POST` | `/__admin__/state/reset` | `{"key": "GET:/v5/poll"}` or `{}` for all | `{"success": true, "cleared": ["GET:/v5/poll"]}` |
-| `GET` | `/__admin__/requests` | `?each=1&key=&host=&since=&last=&unmatched=1&encrypted=1&q=&q_body=1` | `{"requests": [row, …], "last_seq": 42, "unmatched_count": 0}` — rows are the aggregate by key, or one summary per call with `each=1` |
+| `GET` | `/__admin__/requests` | `?each=1&key=&host=&since=&last=&unmatched=1&encrypted=1&client=&q=&q_body=1` | `{"requests": [row, …], "last_seq": 42, "unmatched_count": 0}` — rows are the aggregate by key, or one summary per call with `each=1` |
 | `GET` | `/__admin__/requests/{seq}` | | one exchange in full, the shape below |
 | `GET` | `/__admin__/requests/wait` | `?key=&count=1&since=&timeout=10&q=name=value` (repeatable) | `{"seqs": [41], "count": 1, "wanted": 1, "timed_out": false, "last_seq": 41}` — answers as soon as `count` is reached, or when the timeout is up |
 | `POST` | `/__admin__/requests/clear` | | `{"success": true, "last_seq": 42}` |
@@ -60,7 +60,8 @@ file holds it:
   },
   "matched_by": "GET:api.example.com/v5/feed", "mode": "passthrough",
   "replay_seq": null, "unmatched": false, "client": "192.168.1.23",
-  "truncated": false, "encrypted": false, "bytes_up": 0, "bytes_down": 0
+  "truncated": false, "encrypted": false, "bytes_up": 0, "bytes_down": 0,
+  "error": null
 }
 ```
 
@@ -68,4 +69,8 @@ file holds it:
 it is a string and `base64` when it is neither; a body over the limit is cut
 and `truncated` says so. `kind` is `connect` for a tunnel that was never
 decrypted: it has a host, a port, a client, a time and the bytes each way, and
-nothing else.
+nothing else. `kind` is `tls_failed`, under the key `TLS:host:port`, for a host
+tunnel set out to decrypt whose TLS handshake failed — most often the client
+refusing tunnel's certificate: it has a host, a port, a client, a time and, in
+`error`, what OpenSSL said; `error` is null on the other kinds. `client=` keeps
+the rows of one client's address.

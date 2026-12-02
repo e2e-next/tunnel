@@ -20,7 +20,9 @@
 **Encrypted** 的行；勾上 **Search bodies**，搜索就交给服务端 —— 正文在那边。
 **Pause** 冻住列表，而这一轮运行在底下照常继续，**Clear** 清空日志；每行都有一
 个菜单：Open、**Mock this**、**Copy as curl**、**Copy key**、只看这个 host、跳
-到答它的那条规则 —— 没被解密的隧道还多一条 **Decrypt this host**。
+到答它的那条规则 —— 没被解密的隧道还多一条 **Decrypt this host**。要解密的
+host 握手失败时是一行红色 **TLS failed** 徽标，带着 OpenSSL 给的原因，最常见的
+是设备拒绝了 tunnel 的证书；它的详情栏写着通常是哪几种原因。
 
 **Rules** 列出每条规则，带模式、状态码、命中次数和一个开关；点开就是这条规则的
 每个字段：key —— 新建时分三段填，存过之后只读，因为换一个端点就是另一条规则

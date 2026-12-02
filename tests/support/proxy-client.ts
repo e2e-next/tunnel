@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import http from 'node:http'
 import net, { type Socket } from 'node:net'
 import { performance } from 'node:perf_hooks'
-import type { Duplex } from 'node:stream'
+import { Duplex } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import tls, { type TLSSocket } from 'node:tls'
 import type { Exchange } from '../../src/exchanges.ts'
@@ -222,6 +222,41 @@ export async function connectTunnel(
     throw error
   }
   return secure
+}
+
+/**
+ * A CONNECT, then the start of a TLS handshake that the client breaks off the way a phone does when
+ * it does not trust the certificate it is shown: with a fatal unknown_ca alert. A Node client cannot
+ * be that client, as it checks the certificate only once the handshake is over and then just
+ * closes. So a Node client's ClientHello, for TLS 1.2, where an alert during the handshake is
+ * plaintext, is written by hand, and the alert once the server has answered it. Resolves when the
+ * proxy has closed the connection.
+ */
+export async function refuseCertificate(proxyPort: number, host: string, port: number) {
+  const hello = await new Promise<Buffer>((resolve) => {
+    const capture = new Duplex({
+      read() {},
+      write(chunk: Buffer, _encoding, callback) {
+        resolve(chunk)
+        callback()
+      },
+    })
+    const client = tls.connect({ socket: capture, servername: host, maxVersion: 'TLSv1.2' })
+    client.on('error', () => {})
+  })
+  const raw = await rawSocket(proxyPort)
+  raw.write(`CONNECT ${host}:${port} HTTP/1.1\r\nhost: ${host}:${port}\r\n\r\n`)
+  const reply = await readHeaders(raw)
+  if (!reply.startsWith('HTTP/1.1 200')) {
+    raw.destroy()
+    assert.fail(reply)
+  }
+  raw.write(hello)
+  // The server's first flight, whatever its length: the ServerHello and the certificate
+  await readUntil(raw, (buffered) => (buffered.length > 0 ? buffered.length : null))
+  // alert, TLS 1.2, 2 bytes: fatal (2), unknown_ca (48)
+  raw.write(Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x30]))
+  await readToEnd(raw)
 }
 
 /** What `get` gives once it gives something, asked every 10 ms. A tunnel reports its byte counts

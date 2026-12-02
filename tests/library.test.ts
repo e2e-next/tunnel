@@ -1338,6 +1338,8 @@ test('listRequests answers in both shapes, getRequest hands back the body with i
   assert.deepEqual(await seqs({ key: 'post:api.example.test/v1/orders' }), [1])
   assert.deepEqual(await seqs({ host: 'api.example.test', since: 1 }), [2])
   assert.deepEqual(await seqs({ last: 1 }), [2])
+  assert.deepEqual(await seqs({ client: '127.0.0.1' }), [1, 2])
+  assert.deepEqual(await seqs({ client: '10.0.0.9' }), [])
   assert.deepEqual(await seqs({ q: '12345678901234567890' }), [])
   assert.deepEqual(await seqs({ q: '12345678901234567890', qBody: true }), [1])
 
@@ -1584,7 +1586,7 @@ test('every method that takes options refuses one it does not know with TunnelEr
     [
       'listRequests',
       () => tunnel.listRequests({ qbody: true } as never),
-      unknown('qbody', 'key, host, since, last, unmatched, encrypted, q, qBody, each'),
+      unknown('qbody', 'key, host, since, last, unmatched, encrypted, client, q, qBody, each'),
     ],
     [
       'waitForRequest',

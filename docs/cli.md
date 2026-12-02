@@ -18,7 +18,7 @@ be written before or after the subcommand.
 | `tunnel ls` | the configured rules, with the directories on the first line |
 | `tunnel set METHOD [host]/path ...` | configure one endpoint; the options are below |
 | `tunnel rm METHOD [host]/path` | delete one rule |
-| `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [-q TEXT]` | what the client called |
+| `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [--client ADDRESS] [-q TEXT]` | what the client called |
 | `tunnel requests show SEQ [--raw]` | one call in full |
 | `tunnel wait METHOD [host]/path [--count N] [--timeout S] [--since SEQ] [-q K=V]` | block until it arrives; exit 3 on timeout |
 | `tunnel reset [METHOD path] [--state] [--requests]` | clear script state and replay counters, and optionally the log |

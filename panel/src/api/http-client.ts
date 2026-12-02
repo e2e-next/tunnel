@@ -104,7 +104,7 @@ async function maybe<T>(work: Promise<T>): Promise<T | null> {
 interface RawExchange {
   seq: number
   time: string
-  kind: 'http' | 'connect'
+  kind: Summary['kind']
   request: Omit<Exchange['request'], 'body'> & { body: unknown }
   response: (Omit<NonNullable<Exchange['response']>, 'body'> & { body: unknown }) | null
   matched_by: string | null
@@ -116,6 +116,7 @@ interface RawExchange {
   encrypted: boolean
   bytes_up: number
   bytes_down: number
+  error: string | null
 }
 
 /**
@@ -141,7 +142,11 @@ function normalise(raw: RawExchange): Exchange {
     seq: raw.seq,
     time: raw.time,
     kind: raw.kind,
-    key: tunnel ? `CONNECT:${req.host}:${req.port}` : `${req.method}:${req.host}${req.path}`,
+    key: tunnel
+      ? `CONNECT:${req.host}:${req.port}`
+      : raw.kind === 'tls_failed'
+        ? `TLS:${req.host}:${req.port}`
+        : `${req.method}:${req.host}${req.path}`,
     method: req.method,
     scheme: req.scheme,
     host: req.host,
@@ -163,6 +168,7 @@ function normalise(raw: RawExchange): Exchange {
     client: raw.client,
     bytes_up: raw.bytes_up,
     bytes_down: raw.bytes_down,
+    error: raw.error ?? null,
     request: { ...req, query: req.query ?? {}, body: bodyText(req.body, req.body_encoding) },
     response: res ? { ...res, body: bodyText(res.body, res.body_encoding) } : null,
   }

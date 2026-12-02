@@ -17,7 +17,7 @@
 | `tunnel ls` | 已配置的规则，第一行是三类目录 |
 | `tunnel set METHOD [host]/path ...` | 配置一个端点；可选项见下 |
 | `tunnel rm METHOD [host]/path` | 删掉一条规则 |
-| `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [-q TEXT]` | 客户端调了什么 |
+| `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [--client ADDRESS] [-q TEXT]` | 客户端调了什么 |
 | `tunnel requests show SEQ [--raw]` | 某一次调用的全貌 |
 | `tunnel wait METHOD [host]/path [--count N] [--timeout S] [--since SEQ] [-q K=V]` | 阻塞到它到达；超时退出 3 |
 | `tunnel reset [METHOD path] [--state] [--requests]` | 清掉脚本状态和 replay 计数器，也可以顺带清日志 |

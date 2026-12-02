@@ -15,9 +15,21 @@ tunnel reset --requests                    # clear it; prints the seq it stopped
 ```
 
 `--each` takes `--key`, `--host`, `--since SEQ`, `--last N`, `--unmatched`,
-`--encrypted` and `-q KEYWORD` (host, path, query, status and rule). A tunnel
-whose host is not decrypted appears as a `connect` row: the host, the port and
-the bytes each way, which is all there is to know about it.
+`--encrypted`, `--client ADDRESS` and `-q KEYWORD` (host, path, query, status,
+rule and TLS error). A tunnel whose host is not decrypted appears as a
+`connect` row: the host, the port and the bytes each way, which is all there is
+to know about it.
+
+A host tunnel decrypts whose TLS handshake fails appears as a `tls_failed` row,
+keyed `TLS:host:port`: the host, the port, the client, the time and, in
+`error`, what OpenSSL said. Most often that is the device refusing tunnel's
+certificate — the CA is not installed or not trusted, the app does not trust
+user CAs, or it pins its own — and without this row the app's request would
+simply fail with nothing in the log. The connection is closed as before.
+
+```bash
+tunnel requests --each --client 192.168.1.23 --since 40   # one device, from seq 40 on
+```
 
 The recent entries stay in memory (`max_requests_history` of them) and every
 one is appended to `requests.jsonl` in the state directory, so `seq` carries on
