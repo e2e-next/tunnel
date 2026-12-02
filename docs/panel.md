@@ -27,7 +27,9 @@ method or one status class, to **Unmatched** or to **Encrypted** rows; tick
 are. **Pause** freezes the list while the run goes on underneath, **Clear**
 empties the log, and every row has a menu: Open, **Mock this**, **Copy as
 curl**, **Copy key**, only this host, the rule that answered — and **Decrypt
-this host** for a tunnel nobody decrypted.
+this host** for a tunnel nobody decrypted. A decrypted host whose TLS handshake
+failed is a row with a red **TLS failed** badge and OpenSSL's reason, most often
+a device refusing tunnel's certificate; its pane says what usually causes it.
 
 **Rules** lists every rule with its mode, status code, hit count and an on/off
 switch, and a click opens it with every field it takes: the key — in three parts

@@ -15,8 +15,19 @@ tunnel reset --requests                    # 清空；并打印它停在哪个 s
 ```
 
 `--each` 支持 `--key`、`--host`、`--since SEQ`、`--last N`、`--unmatched`、
-`--encrypted` 和 `-q 关键字`（匹配 host、路径、query、状态和规则）。没被解密的
-隧道显示成一条 `connect` 记录：host、端口和双向字节数，关于它能知道的就这些。
+`--encrypted`、`--client 地址` 和 `-q 关键字`（匹配 host、路径、query、状态、规则
+和 TLS 错误）。没被解密的隧道显示成一条 `connect` 记录：host、端口和双向字节数，
+关于它能知道的就这些。
+
+tunnel 要解密的 host，TLS 握手失败时显示成一条 `tls_failed` 记录，key 是
+`TLS:host:port`：host、端口、client、时间，以及 `error` 里 OpenSSL 给的原因。最常
+见的是设备拒绝了 tunnel 的证书 —— CA 没装或没被信任、应用不信任用户证书、或者
+应用做了证书固定；没有这一行，应用的请求只会莫名其妙地失败，日志里什么也没有。
+连接照旧被关掉。
+
+```bash
+tunnel requests --each --client 192.168.1.23 --since 40   # 某一台设备，seq 40 之后的
+```
 
 最近的条目留在内存里（`max_requests_history` 条），每一条同时追加到 state 目录的
 `requests.jsonl`，所以 `seq` 会接着上一次跑到的地方往下走。打印出来的内容会把
