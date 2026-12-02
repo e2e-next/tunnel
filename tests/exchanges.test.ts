@@ -601,6 +601,35 @@ test('client selects the rows of one client, as the exchange has its address', a
   assert.equal((await env.requests({ each: 1, client: '' })).requests.length, 3)
 })
 
+// The key a row shows is one to query with: copied from the panel, or read off `tunnel requests`
+test('the key of a row that is no request selects it, in the log and in a wait; no rule takes one', async (t) => {
+  const env = await makeEnv(t)
+  await env.send({ path: '/api/feed' })
+  env.log.recordTlsFailure('pinned.example.com', 443, '192.168.1.23', 'refused')
+  env.log.recordConnect('pinned.example.com', 443, '192.168.1.23', 1, 2)
+  env.log.recordTlsFailure('pinned.example.com', 8443, '192.168.1.23', 'refused')
+  const seqs = async (key: string) =>
+    (await env.requests({ each: 1, key })).requests.map((row) => row.seq)
+
+  assert.deepEqual(await seqs('TLS:pinned.example.com:443'), [2])
+  assert.deepEqual(await seqs('CONNECT:pinned.example.com:443'), [3])
+  // As a rule key reads: any port when it names none, a * in the host, the method in either case
+  assert.deepEqual(await seqs('tls:Pinned.example.com'), [2, 4])
+  assert.deepEqual(await seqs('TLS:*.example.com:8443'), [4])
+  // A request's key selects none of these rows
+  assert.deepEqual(await seqs('GET:/*'), [1])
+
+  const waited = await env.client.get('/__admin__/requests/wait', {
+    params: { key: 'TLS:pinned.example.com:443', timeout: 0 },
+  })
+  assert.deepEqual((await waited.json()).seqs, [2])
+
+  const rule = await env.client.patch('/__admin__/mocks', {
+    json: { key: 'TLS:pinned.example.com:443', mode: 'json' },
+  })
+  assert.equal(rule.status, 400)
+})
+
 // ---------------------------------------------------------------- the aggregate
 
 test('the aggregate counts calls and reports the last answer', async (t) => {

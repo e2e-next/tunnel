@@ -13,7 +13,7 @@ options:
                       http://127.0.0.1:8000)
   --json              print raw JSON, errors included, for piping into jq
   --each              one row per request instead of the aggregate
-  --key KEY           only this rule key, e.g. GET:api.example.com/api/feed
+  --key KEY           only this key, e.g. GET:/api/feed or TLS:host:443
   --host HOST         only this host; * is a wildcard
   --since SEQ         only what arrived after this seq
   --last N            only the last N entries

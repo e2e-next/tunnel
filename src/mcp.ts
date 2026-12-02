@@ -997,7 +997,10 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         'installed or not trusted, the app does not trust user CAs, or it pins its own).',
       inputSchema: schema({
         each: field('boolean', 'one row per request instead of the aggregate'),
-        key: field('string', 'only this rule key; wildcards allowed'),
+        key: field(
+          'string',
+          "only this key: a rule key, or a row's own, TLS:host:443 say; wildcards allowed",
+        ),
         host: field('string', 'only this host; * is a wildcard'),
         since: field('integer', 'only what arrived after this seq'),
         last: field('integer', 'only the last N entries'),
@@ -1030,11 +1033,11 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         'out of time is not an error: the answer says timed_out and which seqs were seen.',
       inputSchema: schema(
         {
-          method: field('string', 'HTTP method, e.g. POST'),
+          method: field('string', 'HTTP method, e.g. POST; TLS for a handshake that failed'),
           path: field(
             'string',
             'a path (/api/pay), or a host and path (api.example.com/api/pay); * is a wildcard ' +
-              'in either',
+              'in either. With TLS, host:port (api.example.com:443)',
           ),
           count: field('integer', 'how many matching calls to wait for (default 1)'),
           since: field(

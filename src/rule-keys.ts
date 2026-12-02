@@ -112,6 +112,30 @@ export function normaliseKey(key: string): string {
 }
 
 /**
+ * A key the request log is queried with: a rule key, or the key of one of its rows that are no
+ * request, CONNECT:host[:port] for a tunnel passed through undecrypted and TLS:host[:port] for a
+ * TLS handshake that failed. Those two read with an empty path, which no request has, so that
+ * neither kind of key selects the other's rows; no rule is written with one. One that does not
+ * read throws, as parseKey does.
+ */
+export function parseLogKey(key: string): Key {
+  const row = /^(connect|tls):([^/]+)$/i.exec(key)
+  const split = row === null ? null : splitPort(row[2]!)
+  if (row === null || split === null) return parseKey(key)
+  return {
+    method: row[1]!.toUpperCase(),
+    host: split.host.toLowerCase(),
+    port: split.port,
+    path: '',
+  }
+}
+
+/** parseLogKey's key in its canonical spelling, as normaliseKey gives a rule key's */
+export function normaliseLogKey(key: string): string {
+  return formatKey(parseLogKey(key))
+}
+
+/**
  * `*` is the only wildcard we promise; a pattern without one is literal.
  * A pattern with one goes to matchGlob whole, so there `?` and `[...]` are
  * wildcards as well, though not promised.

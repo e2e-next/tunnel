@@ -204,7 +204,7 @@
             },
             "key": {
               "type": "string",
-              "description": "only this rule key; wildcards allowed"
+              "description": "only this key: a rule key, or a row's own, TLS:host:443 say; wildcards allowed"
             },
             "host": {
               "type": "string",
@@ -269,11 +269,11 @@
           "properties": {
             "method": {
               "type": "string",
-              "description": "HTTP method, e.g. POST"
+              "description": "HTTP method, e.g. POST; TLS for a handshake that failed"
             },
             "path": {
               "type": "string",
-              "description": "a path (/api/pay), or a host and path (api.example.com/api/pay); * is a wildcard in either"
+              "description": "a path (/api/pay), or a host and path (api.example.com/api/pay); * is a wildcard in either. With TLS, host:port (api.example.com:443)"
             },
             "count": {
               "type": "integer",

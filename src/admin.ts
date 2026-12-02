@@ -28,7 +28,7 @@ import {
 } from './models.ts'
 import { VERSION } from './package-info.ts'
 import { sessionName } from './recordings.ts'
-import { normaliseKey } from './rule-keys.ts'
+import { normaliseKey, normaliseLogKey } from './rule-keys.ts'
 import { compileScript } from './script.ts'
 import {
   anyValue,
@@ -713,7 +713,7 @@ export function adminRouter(deps: AdminDeps, options?: AdminOptions): Hono {
         const q = c.req.queries('q') ?? []
         if (issues.length > 0) return invalid(c, issues)
         const wanted = queryFilter(q)
-        const normalized = key ? normaliseKey(key) : null
+        const normalized = key ? normaliseLogKey(key) : null
         const answer = (seqs: number[]) =>
           c.json({
             seqs,

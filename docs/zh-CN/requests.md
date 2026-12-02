@@ -23,10 +23,12 @@ tunnel 要解密的 host，TLS 握手失败时显示成一条 `tls_failed` 记�
 `TLS:host:port`：host、端口、client、时间，以及 `error` 里 OpenSSL 给的原因。最常
 见的是设备拒绝了 tunnel 的证书 —— CA 没装或没被信任、应用不信任用户证书、或者
 应用做了证书固定；没有这一行，应用的请求只会莫名其妙地失败，日志里什么也没有。
-连接照旧被关掉。
+连接照旧被关掉。这个 key 也能用来查询，`connect` 记录的 `CONNECT:host:port` 同样可以。
 
 ```bash
 tunnel requests --each --client 192.168.1.23 --since 40   # 某一台设备，seq 40 之后的
+tunnel requests --each --key TLS:api.example.com:443      # 这个 host 的握手失败
+tunnel wait TLS api.example.com:443                       # 等到有一次失败
 ```
 
 最近的条目留在内存里（`max_requests_history` 条），每一条同时追加到 state 目录的

@@ -25,10 +25,13 @@ keyed `TLS:host:port`: the host, the port, the client, the time and, in
 `error`, what OpenSSL said. Most often that is the device refusing tunnel's
 certificate — the CA is not installed or not trusted, the app does not trust
 user CAs, or it pins its own — and without this row the app's request would
-simply fail with nothing in the log. The connection is closed as before.
+simply fail with nothing in the log. The connection is closed as before. Its
+key is one to query with too, and so is a `connect` row's, `CONNECT:host:port`.
 
 ```bash
 tunnel requests --each --client 192.168.1.23 --since 40   # one device, from seq 40 on
+tunnel requests --each --key TLS:api.example.com:443      # that host's failed handshakes
+tunnel wait TLS api.example.com:443                       # until there is one
 ```
 
 The recent entries stay in memory (`max_requests_history` of them) and every

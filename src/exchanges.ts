@@ -20,7 +20,7 @@ import { matchGlob } from './glob.ts'
 import { isJsonObject, parseJson, stringifySpaced, type JsonValue } from './json.ts'
 import { getLogger } from './log.ts'
 import { effectivePort, requestUrl, type Request, type Response } from './messages.ts'
-import { keyMatches, parseKey } from './rule-keys.ts'
+import { keyMatches, parseLogKey } from './rule-keys.ts'
 import {
   anyValue,
   bool,
@@ -336,6 +336,12 @@ export function exchangeKey(exchange: Exchange): string {
   return `${method}:${host}${path}`
 }
 
+/** The method in this exchange's key: TLS for a handshake that failed, whose request is the
+ *  CONNECT it came on */
+function keyMethod(exchange: Exchange): string {
+  return exchange.kind === 'tls_failed' ? 'TLS' : exchange.request.method
+}
+
 /** The flat row a list view shows: everything but the headers and bodies. It is what SSE sends
  *  and a row of /requests?each=1, with the fields in this order. */
 export interface ExchangeSummary {
@@ -648,7 +654,8 @@ export class Broadcaster {
 /** What select narrows the log by. Each is named as the admin API's query parameter is; null and
  *  undefined both mean not given */
 export interface ExchangeFilters {
-  /** A rule key; '' is not given. One that does not read makes parseKey throw a UserError */
+  /** A rule key, or a row's key that parseLogKey reads; '' is not given. One that does not read
+   *  makes parseLogKey throw a UserError */
   key?: string | null
   /** '' is not given */
   host?: string | null
@@ -824,12 +831,13 @@ export class ExchangeLog {
    * The entries a query asks for, oldest first.
    *
    * `key` is a rule key, so `GET:/api/feed` selects that path on every host the way a rule
-   * written that way would answer it. A bad key throws a UserError, which the API turns into a
-   * 400, and it does so before anything is looked through.
+   * written that way would answer it, or the key of a row that is no request, `TLS:host:443` say
+   * (parseLogKey). A bad key throws a UserError, which the API turns into a 400, and it does so
+   * before anything is looked through.
    */
   select(filters: ExchangeFilters = {}): Exchange[] {
     const { key, host, since, last, unmatched, encrypted, client, q, q_body } = filters
-    const parsed = key ? parseKey(key) : null
+    const parsed = key ? parseLogKey(key) : null
     const needle = q ? q.toLowerCase() : null
     const selected: Exchange[] = []
     for (const exchange of this.#buffer) {
@@ -841,7 +849,7 @@ export class ExchangeLog {
       if (client && exchange.client !== client) continue
       if (
         parsed !== null &&
-        !keyMatches(parsed, request.method, request.host, request.port, request.path)
+        !keyMatches(parsed, keyMethod(exchange), request.host, request.port, request.path)
       ) {
         continue
       }

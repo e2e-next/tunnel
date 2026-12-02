@@ -454,7 +454,8 @@ rather than pasting them; the draft goes to a public tracker.
   build under test. When a device refuses tunnel's certificate, the request log
   has a `tls_failed` row (key `TLS:host:port`) with the client and OpenSSL's
   reason in `error`, instead of the app's request: look there before deciding a
-  request was never sent.
+  request was never sent. That key filters and waits like any other
+  (`list_requests` key `TLS:host:443`, `wait_for_request` method `TLS`).
 - **`--status` is a json rule's status.** It is the status the JSON answer, and
   the `garbage` fault, goes back with; on a passthrough, replay or script rule
   it changes nothing, though `tunnel ls` shows it. For a recorded answer with

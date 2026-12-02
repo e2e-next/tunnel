@@ -169,6 +169,7 @@ function commandTable(base: string): CommandSpec<CommandHandler> {
 }
 
 const KEY_HELP = 'only this rule key, e.g. GET:api.example.com/api/feed'
+const REQUESTS_KEY_HELP = 'only this key, e.g. GET:/api/feed or TLS:host:443'
 const HOST_HELP = 'only this host; * is a wildcard'
 const OUT_HELP = 'output file; prints to stdout when not given'
 
@@ -271,7 +272,7 @@ const COMMANDS: readonly CommandSpec<CommandHandler>[] = [
         action: 'store_true',
         help: 'one row per request instead of the aggregate',
       },
-      { flags: ['--key'], metavar: 'KEY', help: KEY_HELP },
+      { flags: ['--key'], metavar: 'KEY', help: REQUESTS_KEY_HELP },
       { flags: ['--host'], metavar: 'HOST', help: HOST_HELP },
       { flags: ['--since'], type: 'int', metavar: 'SEQ', help: 'only what arrived after this seq' },
       { flags: ['--last'], type: 'int', metavar: 'N', help: 'only the last N entries' },
