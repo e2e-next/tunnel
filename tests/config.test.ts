@@ -40,9 +40,9 @@ function logged(records: readonly LogRecord[]): string[][] {
     .map((record) => [record.level, record.message])
 }
 
-// ---- The three directories
+// ---- The four directories
 
-test('the CA and config.json live in config_dir; the request log, pid and log files in state_dir', (t) => {
+test('the CA and config.json live in the user config directory; the request log, pid and log files in state_dir', (t) => {
   const { tmp, context } = isolatedHome(t)
 
   // Three different directories, so that a file put in the wrong one shows
@@ -71,7 +71,7 @@ test('the CA and config.json live in config_dir; the request log, pid and log fi
   }
 })
 
-test('describe() reports the three directories as config_dir, state_dir and data_dir', (t) => {
+test('describe() reports the four directories as config_dir, state_dir, data_dir and ca_dir', (t) => {
   const { tmp, context } = isolatedHome(t)
   const paths = resolvePaths({
     ...context,
@@ -88,9 +88,10 @@ test('describe() reports the three directories as config_dir, state_dir and data
     config_dir: join(tmp, 'config/tunnel'),
     state_dir: join(tmp, 'state/tunnel'),
     data_dir: join(tmp, 'data/tunnel'),
+    ca_dir: join(tmp, 'config/tunnel'),
   })
   // In the order health and `tunnel ls` show them
-  assert.deepStrictEqual(Object.keys(described), ['config_dir', 'state_dir', 'data_dir'])
+  assert.deepStrictEqual(Object.keys(described), ['config_dir', 'state_dir', 'data_dir', 'ca_dir'])
   // Frozen: what it reports cannot change under the reader
   assert.ok(Object.isFrozen(paths))
 })
@@ -106,6 +107,7 @@ test('inOneDirectory resolves symlinks, makes a relative path absolute against c
     config_dir: linked,
     state_dir: linked,
     data_dir: linked,
+    ca_dir: linked,
   })
   assert.equal(Paths.inOneDirectory('rel', { cwd: tmp }).config_dir, join(tmp, 'rel'))
   assert.equal(Paths.inOneDirectory('~', { cwd: tmp, home }).config_dir, home)
@@ -181,6 +183,7 @@ test('a relative XDG variable is left relative', (t) => {
     config_dir: join('rel-config', 'tunnel'),
     state_dir: join('rel-state', 'tunnel'),
     data_dir: join('rel-data', 'tunnel'),
+    ca_dir: join('rel-config', 'tunnel'),
   })
 })
 
@@ -208,13 +211,59 @@ test('resolvePaths() with no arguments reads the real process', () => {
   // /private/... form
   const pinned = process.env.TUNNEL_CONFIG_DIR
   assert.ok(pinned)
+  assert.equal(process.env.TUNNEL_CA_DIR, pinned)
   const dir = realpathSync(pinned)
 
   assert.deepStrictEqual(resolvePaths().describe(), {
     config_dir: dir,
     state_dir: dir,
     data_dir: dir,
+    ca_dir: dir,
   })
+})
+
+test('the CA goes with the machine: --ca-dir, then TUNNEL_CA_DIR, then the user config directory', (t) => {
+  const { tmp, home, context } = isolatedHome(t)
+  const userConfig = join(home, '.config/tunnel')
+  const project = join(tmp, 'project')
+  mkdirSync(join(project, '.tunnel'), { recursive: true })
+
+  // Wherever the rest went, the CA stays in the user config directory: a project's .tunnel/, a
+  // --config-dir, TUNNEL_CONFIG_DIR and a --data-dir all leave it there
+  for (const given of [
+    { cwd: project },
+    { configDir: join(tmp, 'given') },
+    { env: { TUNNEL_CONFIG_DIR: join(tmp, 'from-env') } },
+    { dataDir: join(tmp, 'data') },
+  ]) {
+    const paths = resolvePaths({ ...context, ...given })
+    assert.equal(paths.ca_dir, userConfig, JSON.stringify(given))
+    assert.equal(paths.caFile, join(userConfig, 'ca.pem'))
+    assert.equal(paths.caKeyFile, join(userConfig, 'ca-key.pem'))
+  }
+  assert.equal(resolvePaths({ ...context, cwd: project }).config_dir, join(project, '.tunnel'))
+
+  // XDG_CONFIG_HOME and APPDATA move it with the user config directory
+  assert.equal(
+    resolvePaths({ ...context, cwd: project, env: { XDG_CONFIG_HOME: join(tmp, 'xdg') } }).ca_dir,
+    join(tmp, 'xdg/tunnel'),
+  )
+  const roaming = join(tmp, 'Roaming')
+  assert.equal(
+    resolvePaths({ ...context, cwd: project, platform: 'win32', env: { APPDATA: roaming } }).ca_dir,
+    join(roaming, 'tunnel'),
+  )
+
+  // TUNNEL_CA_DIR, then --ca-dir over it; made absolute against the cwd, ~ expanded. Empty is
+  // not given
+  const env = { TUNNEL_CA_DIR: join(tmp, 'ca-env') }
+  assert.equal(resolvePaths({ ...context, env }).ca_dir, join(tmp, 'ca-env'))
+  assert.equal(resolvePaths({ ...context, env, caDir: 'ca-flag' }).ca_dir, join(tmp, 'ca-flag'))
+  assert.equal(resolvePaths({ ...context, env, caDir: '' }).ca_dir, join(tmp, 'ca-env'))
+  assert.equal(resolvePaths({ ...context, caDir: '~/ca' }).ca_dir, join(home, 'ca'))
+  assert.equal(resolvePaths({ ...context, env: { TUNNEL_CA_DIR: '' } }).ca_dir, userConfig)
+  // The rest is where it would have been
+  assert.equal(resolvePaths({ ...context, cwd: project, env }).config_dir, join(project, '.tunnel'))
 })
 
 // ---- Upgrading a config.json an older tunnel wrote

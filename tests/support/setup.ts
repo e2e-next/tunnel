@@ -7,7 +7,9 @@
 // code that reads the variable as its module loads, must end up in a throwaway
 // directory rather than in the developer's own config. Overridden
 // unconditionally rather than only when unset: someone who happens to have this
-// variable set should not be written to either.
+// variable set should not be written to either. TUNNEL_CA_DIR likewise: the
+// CA goes to the user-level config directory unless it is set, wherever the
+// rest goes.
 //
 // The directory is removed when the process exits. Every test process makes its
 // own, so leaving them behind would leak one directory per test file on every
@@ -19,6 +21,7 @@ import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'tunnel-tests-'))
 process.env.TUNNEL_CONFIG_DIR = dir
+process.env.TUNNEL_CA_DIR = dir
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
 
 // Silent unless TUNNEL_TEST_LOGS=1: node --test prints whatever a test file
