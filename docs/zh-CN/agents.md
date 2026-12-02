@@ -64,7 +64,7 @@ query string 不参与规则匹配。所以两样都要；而只配了 MCP serve
 人。服务没起时，工具调用会把这件事说清楚，并报出 `tunnel serve --background` 和它的
 npx 写法 `npx -y tunnel-use serve --background`。
 
-16 个工具，是按「agent 真正要做的事」切的，而不是一个端点配一个，因为每个 schema
+17 个工具，是按「agent 真正要做的事」切的，而不是一个端点配一个，因为每个 schema
 不管用不用都常驻在每一次提示里：
 
 | | 工具 | 做什么 |
@@ -85,3 +85,4 @@ npx 写法 `npx -y tunnel-use serve --background`。
 | | `list_recordings` | 每条录制一行 |
 | | `get_recording` | 某条录制的全貌，和 `get_request` 一样默认脱敏：也就是写 `ctx.recorded()` 的脚本会拿到的东西 |
 | 证明它对 | `check` | 经代理口真打一发，用 tunnel 自己的 CA 验 —— 交付一个脚本前的那一步 |
+| tunnel 自己出错时 | `report_issue` | 起草一个关于 tunnel 本身的 GitHub issue，自动带上版本、Node、操作系统和 `tunnel.log` 里最近的错误，并抹掉密钥；什么都不发出去，和 `guide` 一样不需要服务在跑 |

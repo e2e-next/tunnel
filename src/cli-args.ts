@@ -1,6 +1,6 @@
 // The tunnel command's argument parser: parsing, the usage line and the help page, and the usage
 // error. Users, scripts and the README read their wording and layout, so they stay exactly as they
-// are: tests/cli-args.test.ts holds the parser to the 44 help pages and the 92 command lines in
+// are: tests/cli-args.test.ts holds the parser to the 45 help pages and the 92 command lines in
 // tests/fixtures/cli-help/.
 //
 // Only what the command table uses is here: the actions store, store_true, store_false,
@@ -828,7 +828,7 @@ function len(text: string): number {
 
 /**
  * Help text wrapped to width: runs of ASCII white space become one space, then words go onto a
- * line for as long as they fit. It does not break at hyphens: none of the 44 pages breaks a line
+ * line for as long as they fit. It does not break at hyphens: none of the 45 pages breaks a line
  * there. A word longer than the line gets a line of its own rather than being cut.
  */
 function wrap(text: string, width: number): string[] {

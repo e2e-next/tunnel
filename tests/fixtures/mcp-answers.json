@@ -495,6 +495,31 @@
             "url"
           ]
         }
+      },
+      {
+        "name": "report_issue",
+        "description": "Draft a GitHub issue about tunnel itself misbehaving; nothing is sent. Only once check has reproduced it and a rule or script of your own is ruled out. tunnel adds its version, Node, the OS and the last errors in tunnel.log, and scrubs secrets. Show the user the draft and file it only if they agree. Needs no running server.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "one line saying what tunnel got wrong"
+            },
+            "what": {
+              "type": "string",
+              "description": "what happened, and what was expected instead"
+            },
+            "steps": {
+              "type": "string",
+              "description": "how to make it happen again: the rule or scenario, and the check call with what it answered. Describe bodies and recordings by their shape rather than pasting them"
+            }
+          },
+          "required": [
+            "title",
+            "what"
+          ]
+        }
       }
     ]
   },

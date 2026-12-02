@@ -1,11 +1,11 @@
 usage: tunnel [-h] [--base BASE] [--json] [--version]
-              {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,ca} ...
+              {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca} ...
 
 tunnel: a local proxy and mock server — configure what each endpoint answers,
 watch the traffic, replay what was recorded
 
 positional arguments:
-  {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,ca}
+  {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca}
     serve               start the admin port (127.0.0.1) and the proxy port
     status              whether a background server is running, and where
     stop                stop the server started with `serve --background`
@@ -38,6 +38,8 @@ positional arguments:
                         Proxying Locations)
     check               send one request through the proxy port and print the
                         answer
+    report              draft a GitHub issue about tunnel itself; nothing is
+                        sent
     ca                  the CA certificate devices install so tunnel can
                         decrypt HTTPS
 

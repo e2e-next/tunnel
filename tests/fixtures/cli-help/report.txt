@@ -1,0 +1,12 @@
+usage: tunnel report [-h] [--base BASE] [--json] [--steps TEXT] title what
+
+positional arguments:
+  title         one line saying what tunnel got wrong
+  what          what happened, and what was expected instead
+
+options:
+  -h, --help    show this help message and exit
+  --base BASE   where the admin API answers (default http://127.0.0.1:8000)
+  --json        print raw JSON, errors included, for piping into jq
+  --steps TEXT  how to make it happen again: the rule, and the check call with
+                its answer

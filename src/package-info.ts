@@ -21,9 +21,11 @@ export const PACKAGE_ROOT = dirname(import.meta.dirname)
  * through PACKAGE_ROOT rather than imported from '../package.json', so the
  * assumption that this module sits one level down is made in PACKAGE_ROOT alone.
  */
-export const VERSION: string = JSON.parse(
-  readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'),
-).version
+const PACKAGE_JSON = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+export const VERSION: string = PACKAGE_JSON.version
+
+/** Where tunnel's issues are filed: package.json's bugs, so the address is written down once */
+export const ISSUES_URL: string = PACKAGE_JSON.bugs
 
 /** The built panel: panel.js, panel.css and its font. `make panel` writes them here and they are committed,
  *  so neither a checkout nor an install needs to build the panel */
