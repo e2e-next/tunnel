@@ -51,6 +51,7 @@ import {
   readExactly,
   readHeaders,
   readToEnd,
+  refuseCertificate,
   viaProxy,
   type Answer,
 } from './support/proxy-client.ts'
@@ -1032,7 +1033,46 @@ test('a client that offers only h2 fails the handshake, and the proxy says so in
   assert.ok(!line.message.endsWith('\n'), JSON.stringify(line.message))
   const decrypting = logs.records.filter((record) => record.message.startsWith('Decrypting '))
   assert.deepEqual(decrypting, [])
-  assert.deepEqual(env.recorded(), [])
+  // It is a row in the log as well, with the same reason
+  const rows = env.recorded()
+  assert.deepEqual(
+    rows.map((row) => [row.kind, row.error]),
+    [['tls_failed', line.message.slice(prefix.length)]],
+  )
+})
+
+test('a client that refuses the certificate leaves a tls_failed row, and its connection is closed', async (t) => {
+  const env = await makeProxyEnv(t)
+  env.decrypt({ include: ['api.example.com'] })
+
+  // Resolves once the proxy has closed the connection
+  await refuseCertificate(env.port, 'api.example.com', 443)
+
+  const row = await eventually(() => env.recorded()[0], 'the proxy recorded no TLS failure')
+  assert.deepEqual([row.kind, row.response, row.encrypted], ['tls_failed', null, false])
+  assert.deepEqual(
+    [row.request.method, row.request.host, row.request.port],
+    ['CONNECT', 'api.example.com', 443],
+  )
+  assert.equal(exchangeKey(row), 'TLS:api.example.com:443')
+  assert.equal(row.client, '127.0.0.1')
+  assert.match(row.error ?? '', /alert unknown ca/)
+  assert.ok(!(row.error ?? '').endsWith('\n'))
+})
+
+test('a host that is not decrypted never makes a tls_failed row, whatever the client trusts', async (t) => {
+  const env = await makeProxyEnv(t)
+  const origin = await startTlsUpstream(t, env.ca)
+  const otherCa = readFileSync(new URL('fixtures/certs/ca.pem', import.meta.url))
+
+  // Tunnelled untouched: the origin's certificate is the client's business alone
+  await assert.rejects(connectTunnel(env.port, 'localhost', origin.port, otherCa))
+
+  await eventually(() => env.tunnelled[0])
+  assert.deepEqual(
+    env.recorded().map((row) => row.kind),
+    ['connect'],
+  )
 })
 
 // The held request is what pins closeAllConnections(): the connection

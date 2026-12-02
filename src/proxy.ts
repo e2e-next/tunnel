@@ -757,15 +757,24 @@ export class ProxyServer {
     }
   }
 
-  /** What Node's parser or TLS could not read. Not answered 400: the connection is closed */
+  /** What Node's parser or TLS could not read. Not answered 400: the connection is closed.
+   *
+   *  A TLS failure on a stream decrypted here is a row in the request log as well, a tls_failed
+   *  one, since it is mostly a client refusing tunnel's certificate: one that does not trust the
+   *  CA, or an app that pins its own. Otherwise whatever drives tunnel sees the app's request
+   *  fail and cannot tell whether it was ever sent */
   #drop(error: Error, duplex: Duplex): void {
     const socket = duplex as Socket
     const client = socket.remoteAddress ?? ''
     const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
     if (code.startsWith('ERR_SSL_')) {
       // OpenSSL ends its message with a newline; a log record is one line
-      const host = this.#authorities.get(socket)?.host ?? ''
-      log.info(`TLS with ${client} for ${host} failed: ${error.message.trimEnd()}`)
+      const reason = error.message.trimEnd()
+      const authority = this.#authorities.get(socket)
+      log.info(`TLS with ${client} for ${authority?.host ?? ''} failed: ${reason}`)
+      if (authority !== undefined) {
+        this.#core.exchanges.recordTlsFailure(authority.host, authority.port, client, reason)
+      }
     } else {
       log.info(`Dropping a connection from ${client}: ${error.message}`)
     }
