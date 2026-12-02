@@ -3,24 +3,25 @@
 // a CLI or writing HTTP of its own to the admin port.
 //
 // startTunnel() starts what `tunnel serve` starts, in its order, on free ports and in a temporary
-// configuration directory unless told otherwise, and resolves with a handle. The handle's methods
+// configuration directory unless told otherwise, signing with this machine's CA as `tunnel serve`
+// does, and resolves with a handle. The handle's methods
 // are the admin API's endpoints, called in this process on the very Hono app the admin port
 // answers with, so the defaults, the checks and the words are the route's own; what the API
 // refuses rejects as a TunnelError. Nothing it starts holds the process open.
 //
 // Exported are startTunnel, setLogSink, TunnelError and types. The handle's class is not: a test
 // has no business making one, or reaching past the Tunnel interface.
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isIP, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { checkMockPatch, mockToDict } from './admin.ts'
 import { startAdminServer, type AdminServer } from './app.ts'
 import { CertificateAuthority } from './certs.ts'
 import { defaultDeps, expandScenario, sendThroughProxy, sslPatch } from './cli-common.ts'
 import { readRecordingsTree } from './cli-traffic.ts'
-import { Paths, TunnelConfigManager } from './config.ts'
+import { resolvePaths, TunnelConfigManager, type Paths } from './config.ts'
 import { TunnelCore } from './core.ts'
 import { repr, UserError, type ValidationIssue } from './errors.ts'
 import type * as exchanges from './exchanges.ts'
@@ -53,14 +54,16 @@ export type { RecordingRow } from './recordings.ts'
 
 /** Where startTunnel() puts tunnel, and on which ports */
 export interface StartOptions {
-  /** config.json, the CA, requests.jsonl and recordings/, all in this one directory, as
+  /** config.json, requests.jsonl and recordings/, all in this one directory, as
    *  `tunnel serve --config-dir` puts them (~ expanded, relative to process.cwd()); kept.
-   *  Default, as when it is empty: a new <os.tmpdir()>/tunnel-XXXXXX with a new CA, removed by
-   *  stop(), or when the process exits if stop() was never called */
+   *  Default, as when it is empty: a new <os.tmpdir()>/tunnel-XXXXXX, removed by stop(), or when
+   *  the process exits if stop() was never called */
   configDir?: string
-  /** With the default configDir only: ca.pem and ca-key.pem are copied from this directory, so that
-   *  a simulator or device that trusts that CA keeps decrypting. Default, as when it is empty: a
-   *  new CA */
+  /** ca.pem and ca-key.pem in this directory, as `tunnel serve --ca-dir` keeps them (~ expanded,
+   *  relative to process.cwd()), made there when there are none; kept, with either configDir.
+   *  Default, as when it is empty: $TUNNEL_CA_DIR, else the user config directory, the CA every
+   *  tunnel on this machine signs with, so that a simulator or device that trusts it once keeps
+   *  decrypting */
   caDir?: string
   /** recordings/ in this directory instead of configDir, as `tunnel serve --data-dir` puts it (~
    *  expanded, relative to process.cwd()); kept, with either configDir. Tunnels given the same one
@@ -92,7 +95,7 @@ export interface Tunnel {
   readonly proxyUrl: string
   readonly adminUrl: string // http://127.0.0.1:<adminPort>: the panel, and --base for the CLI
   readonly configDir: string // absolute
-  readonly caFile: string // <configDir>/ca.pem, the certificate a device installs
+  readonly caFile: string // <caDir>/ca.pem, the certificate a device installs
 
   /** GET /health and GET /sessions as one object; mocks counts the function rules too */
   status(): Promise<Status>
@@ -309,6 +312,7 @@ export interface Status {
   config_dir: string
   state_dir: string
   data_dir: string
+  ca_dir: string
   mocks: number
   exchanges: number
   first_seq: number
@@ -379,44 +383,26 @@ export interface CheckAnswer {
 
 /** Starts the proxy port, the admin port, the core and the script worker in this process.
  *  Rejects with Node's own error when a port cannot be listened on (code EADDRINUSE …), and with
- *  TunnelError 400 for caDir together with configDir, or a caDir without ca.pem or ca-key.pem */
+ *  Error when the CA cannot be loaded */
 export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
   refuseUnknown(options, START_OPTIONS)
   const { proxyHost, proxyPort, adminPort } = options ?? {}
   // None given when empty, as an empty --config-dir is none (resolvePaths), or null, which a caller
-  // without types can pass: the temporary directory then, and a new CA
+  // without types can pass: the temporary directory then
   const configDir = options?.configDir || null
-  const caDir = options?.caDir || null
-  // The CA to copy, checked before anything is made
-  let source: Paths | null = null
-  if (caDir !== null) {
-    if (configDir !== null) {
-      const detail =
-        'caDir goes with the temporary configDir: a given configDir has a CA of its own'
-      throw new TunnelError(400, detail)
-    }
-    source = Paths.inOneDirectory(caDir)
-    for (const file of [source.caFile, source.caKeyFile]) {
-      if (!existsSync(file)) {
-        throw new TunnelError(400, `no ${basename(file)} in ${source.config_dir}`)
-      }
-    }
-  }
   // Made here, and so removed by stop(), unless the caller gave one
   const directory = configDir ?? mkdtempSync(join(tmpdir(), 'tunnel-'))
   const temporary = configDir === null ? directory : null
   let core: TunnelCore | null = null
   let proxy: ProxyServer | null = null
   try {
-    // Resolved as --config-dir and --data-dir are: under a symlinked tmpdir, the real path
-    const inOne = Paths.inOneDirectory(directory)
-    const paths = options?.dataDir ? inOne.withDataDir(options.dataDir) : inOne
-    if (source !== null) {
-      copyFileSync(source.caFile, paths.caFile)
-      copyFileSync(source.caKeyFile, paths.caKeyFile)
-      // The private key is the copy's to keep private, whatever mode the source left it in
-      chmodSync(paths.caKeyFile, 0o600)
-    }
+    // Resolved as --config-dir, --data-dir and --ca-dir are: under a symlinked tmpdir, the real
+    // path. An empty dataDir or caDir, or a null one, is none given there too
+    const paths = resolvePaths({
+      configDir: directory,
+      dataDir: options?.dataDir || undefined,
+      caDir: options?.caDir || undefined,
+    })
     // As serveForeground starts them: the proxy port first, whose start() makes the CA when there
     // is none to load, then the admin port
     const manager = new TunnelConfigManager(paths)
@@ -823,7 +809,7 @@ class TunnelHandle implements Tunnel {
       }
       return { imported, sessions: [session], replaced }
     }
-    // Refused rather than ignored, as caDir is with a configDir
+    // Refused rather than ignored, as an option the library does not know is
     if (options?.session !== undefined) {
       const detail = 'session goes with an array of exchanges: a directory names its own sessions'
       throw new TunnelError(400, detail)
