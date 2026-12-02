@@ -339,6 +339,7 @@ export interface RequestFilters {
   last?: number
   unmatched?: boolean
   encrypted?: boolean
+  client?: string
   q?: string
   qBody?: boolean
 }
@@ -714,6 +715,7 @@ class TunnelHandle implements Tunnel {
       'last',
       'unmatched',
       'encrypted',
+      'client',
       'q',
       'qBody',
       'each',

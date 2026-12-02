@@ -694,6 +694,30 @@ test('tunnel requests passes its filters to the server', async (t) => {
   assert.ok(printed.includes('cdn.example.com') && !printed.includes('api.example.com/api/feed'))
 })
 
+test('tunnel requests prints a failed TLS handshake in each view, and --client narrows to one client', async (t) => {
+  const env = await makeEnv(t)
+  await env.send({ path: '/api/feed', client: '192.168.1.23' })
+  env.log.recordTlsFailure('pinned.example.com', 443, '192.168.1.24', 'tlsv1 alert unknown ca')
+
+  assert.equal(await env.run('requests'), 0)
+  const aggregated = env.takeOutput().out
+  assert.equal(await env.run('requests', '--each', '--client', '192.168.1.24'), 0)
+  const each = env.takeOutput().out
+  assert.equal(await env.run('requests', 'show', '2'), 0)
+  const shown = env.takeOutput().out
+
+  assert.match(aggregated, /1x {2}\S+ {2}TLS:pinned\.example\.com:443 {2}<tls failed>/)
+  // Only the client asked for
+  assert.equal(each.trim().split('\n').length, 1, each)
+  assert.match(
+    each,
+    /^ +2 {2}\S+ {2}TLS pinned\.example\.com:443 {2}<tls failed> {2}from 192\.168\.1\.24$/m,
+  )
+  assert.ok(shown.includes('from 192.168.1.24'), shown)
+  assert.ok(shown.includes('TLS with pinned.example.com:443 failed: tlsv1 alert unknown ca'), shown)
+  assert.ok(shown.includes('the app does not trust user CAs'), shown)
+})
+
 test('tunnel requests show hides the headers that carry a session', async (t) => {
   const env = await makeEnv(t)
   await env.send({

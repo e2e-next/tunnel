@@ -58,7 +58,7 @@ function ruleNote(row: Answered): string {
 /** An endpoint, how often it was called and how it was last answered */
 function aggregateLine(row: AggregateRow): string {
   const status = row.status !== null ? `  ${row.status}` : ''
-  let flags = row.encrypted ? '  <encrypted>' : ''
+  let flags = row.encrypted ? '  <encrypted>' : row.kind === 'tls_failed' ? '  <tls failed>' : ''
   if (row.unmatched_count) flags += `  ${row.unmatched_count} unmatched`
   return (
     `${String(row.request_count).padStart(5)}x  ${row.last_seen.slice(0, 19)}  ${row.key}` +
@@ -66,7 +66,7 @@ function aggregateLine(row: AggregateRow): string {
   )
 }
 
-/** One request, or one tunnel nobody decrypted */
+/** One request, one tunnel nobody decrypted, or one TLS handshake that failed */
 function eachLine(row: ExchangeSummary): string {
   // HH:MM:SS.mmm, out of the time as the log writes it
   const when = row.time.slice(11, 23)
@@ -76,6 +76,9 @@ function eachLine(row: ExchangeSummary): string {
       `${seq}  ${when}  CONNECT ${row.host}:${row.port}` +
       `  <encrypted>  ${row.bytes_up} up / ${row.bytes_down} down`
     )
+  }
+  if (row.kind === 'tls_failed') {
+    return `${seq}  ${when}  TLS ${row.host}:${row.port}  <tls failed>  from ${row.client || '-'}`
   }
   return (
     `${seq}  ${when}  ${row.method} ${row.url}` +
@@ -115,7 +118,8 @@ function bodyLines(
 }
 
 /** One call in full, which `requests show` and `recordings show` both print. A tunnel nobody
- *  decrypted has nothing to show but its ends and how much went each way */
+ *  decrypted has nothing to show but its ends and how much went each way, and a TLS handshake that
+ *  failed its ends and why */
 function exchangeLines(exchange: Exchange): string[] {
   const { request, response } = exchange
   const lines = [`seq ${exchange.seq}  ${exchange.time}  from ${exchange.client || '-'}`]
@@ -124,6 +128,14 @@ function exchangeLines(exchange: Exchange): string[] {
       ...lines,
       `CONNECT ${request.host}:${request.port}  not decrypted`,
       `${exchange.bytes_up} bytes up, ${exchange.bytes_down} bytes down`,
+    ]
+  }
+  if (exchange.kind === 'tls_failed') {
+    return [
+      ...lines,
+      `TLS with ${request.host}:${request.port} failed: ${exchange.error ?? ''}`,
+      "Most often the client refusing tunnel's certificate: the CA is not installed or not " +
+        'trusted, the app does not trust user CAs, or it pins its own.',
     ]
   }
 

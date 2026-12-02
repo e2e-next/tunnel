@@ -194,7 +194,7 @@
       },
       {
         "name": "list_requests",
-        "description": "What the client actually called: one row per endpoint with counts, or one row per request with each. unmatched answers 'what have I not mocked yet', since answers 'what arrived after that seq'.",
+        "description": "What the client actually called: one row per endpoint with counts, or one row per request with each. unmatched answers 'what have I not mocked yet', since answers 'what arrived after that seq'. A tls_failed row is a decrypted host whose TLS failed, its error saying why: most often the client refusing tunnel's certificate (the CA is not installed or not trusted, the app does not trust user CAs, or it pins its own).",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -226,9 +226,13 @@
               "type": "boolean",
               "description": "only tunnels that were not decrypted"
             },
+            "client": {
+              "type": "string",
+              "description": "only what came from this client's address"
+            },
             "q": {
               "type": "string",
-              "description": "keyword: host, path, query, status, rule"
+              "description": "keyword: host, path, query, status, rule, TLS error"
             },
             "q_body": {
               "type": "boolean",
