@@ -69,7 +69,7 @@ npx 写法 `npx -y tunnel-use serve --background`。
 
 | | 工具 | 做什么 |
 | --- | --- | --- |
-| 你在哪儿 | `status` | tunnel 在不在、此刻是怎么设的：版本、三类目录、当前 session、录制开关、代理地址、CA 指纹 —— 第一个该调的 |
+| 你在哪儿 | `status` | tunnel 在不在、此刻是怎么设的：版本、各个目录、当前 session、录制开关、代理地址、CA 指纹 —— 第一个该调的 |
 | | `guide` | `tunnel agents` 打印的那份文档，从已安装的包里出来；唯一一个不需要服务在跑的工具 |
 | 规则 | `list_mocks` | 当前全部规则，形状就是 `apply_scenario` 收回去的那个 |
 | | `set_mock` | 配置一个端点；只有传了的字段会变 |

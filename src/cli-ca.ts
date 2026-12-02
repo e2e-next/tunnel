@@ -1,6 +1,6 @@
 // The CA commands (ca export, info, reset and install): the certificate a device has to install
 // so tunnel can decrypt its HTTPS, read from the running server when there is one and from the
-// config directory when there is not, so that setting a device up does not depend on the order
+// CA directory when there is not, so that setting a device up does not depend on the order
 // things are done in, and handed to the platform's own tool. cli.ts's command table names each
 // handler, which takes (args, io, deps); asking the server, or else the files, is done by
 // cli-common.ts's caCall, caPem and localCa, which check uses as well.
@@ -43,7 +43,7 @@ export const INSTALL_NOTES: Readonly<Record<InstallTarget, readonly string[]>> =
   macos: ['Added to the system keychain as a trusted root.'],
 }
 
-/** What the running server says of its CA, else the CA in the config directory, made there when
+/** What the running server says of its CA, else the CA in the CA directory, made there when
  *  there is none yet */
 function caInfo(deps: CliDeps, base: string): Promise<CaInfo> {
   return caCall(
@@ -55,7 +55,7 @@ function caInfo(deps: CliDeps, base: string): Promise<CaInfo> {
   )
 }
 
-/** A new CA in the config directory, for when no server answers. It is not read first, so this
+/** A new CA in the CA directory, for when no server answers. It is not read first, so this
  *  works when the old files are damaged */
 function resetLocalCa(deps: CliDeps): CaInfo {
   const ca = localCa(deps)
@@ -127,7 +127,7 @@ export async function cmdCaInfo(args: Args, io: CliIo, deps: CliDeps): Promise<v
   ])
 }
 
-/** tunnel ca reset: a new CA, made by the running server, else in the config directory */
+/** tunnel ca reset: a new CA, made by the running server, else in the CA directory */
 export async function cmdCaReset(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
   const info = await caCall(
     deps,

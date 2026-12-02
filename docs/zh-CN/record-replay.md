@@ -42,7 +42,7 @@ session，所以 `import` 把它归进当前 session。`export` 写出来的就�
 
 ```bash
 tunnel serve --background --admin-port 8000 --proxy-port 8890
-tunnel status                       # pid、端口、CA、三类目录、当前 session
+tunnel status                       # pid、端口、CA、各个目录、当前 session
 tunnel stop                         # SIGTERM，等它退出，清掉记录
 ```
 

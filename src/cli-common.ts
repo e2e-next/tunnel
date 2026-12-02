@@ -1057,7 +1057,7 @@ export async function checkRequest(
   return { answer, address, seconds }
 }
 
-/** The CA in the config directory this command resolves, for when no server answers. Its methods
+/** The CA in the CA directory this command resolves, for when no server answers. Its methods
  *  make one when there is none yet */
 export function localCa(deps: Pick<CliDeps, 'env' | 'cwd'>): CertificateAuthority {
   return new CertificateAuthority(resolvePaths({ env: deps.env, cwd: deps.cwd }))
@@ -1065,7 +1065,7 @@ export function localCa(deps: Pick<CliDeps, 'env' | 'cwd'>): CertificateAuthorit
 
 /**
  * What fn returns, with the info lines logged while it runs kept off stderr, such as the one the
- * CA logs on making one in the config directory; a warning or an error reaches stderr all the
+ * CA logs on making one in its directory; a warning or an error reaches stderr all the
  * same. fn is synchronous, as the CA's methods are, so nothing else logs in between.
  */
 function withoutInfo<T>(fn: () => T): T {
@@ -1106,7 +1106,7 @@ export async function caCall<T>(
 }
 
 /** The CA certificate devices install, from the running server's /ca.pem (not under /__admin__),
- *  else from the config directory */
+ *  else from the CA directory */
 export function caPem(deps: CliDeps, base: string): Promise<Buffer> {
   return caCall(
     deps,

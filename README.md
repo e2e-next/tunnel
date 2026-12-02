@@ -150,7 +150,7 @@ do. On top of that:
 | [Driving tunnel from a coding agent](docs/agents.md) | `tunnel agents` and the MCP server |
 | [CLI reference](docs/cli.md) | every command |
 | [Admin API v1](docs/admin-api.md) | the HTTP API the CLI, the panel and MCP are built on |
-| [Where the files live](docs/files.md) | the config, state and data directories |
+| [Where the files live](docs/files.md) | the config, state, data and CA directories |
 | [Testing and development](docs/development.md) | working on tunnel itself, and releasing it |
 
 ## License

@@ -140,7 +140,7 @@ try {
 | [用 AI 编码助手来驱动](docs/zh-CN/agents.md) | `tunnel agents` 和 MCP server |
 | [命令行速查](docs/zh-CN/cli.md) | 所有命令 |
 | [管理 API v1](docs/zh-CN/admin-api.md) | CLI、面板和 MCP 共用的 HTTP API |
-| [文件放在哪里](docs/zh-CN/files.md) | config、state、data 三类目录 |
+| [文件放在哪里](docs/zh-CN/files.md) | config、state、data 和 CA 目录 |
 | [测试与开发](docs/zh-CN/development.md) | 开发 tunnel 本身，以及发版 |
 
 ## 许可证
