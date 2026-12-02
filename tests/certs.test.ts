@@ -10,7 +10,7 @@
 // makes has the structure of the certificates there. The tests that use it work
 // on a copy in a temp dir, never on the fixtures themselves.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { X509Certificate, createPrivateKey, generateKeyPairSync } from 'node:crypto'
 import {
   chmodSync,
@@ -846,6 +846,7 @@ test('tunnels with config directories of their own sign with the one CA, made on
 test('a lock left behind by a process that died is taken; one being held is waited for', async (t) => {
   const paths = apart(t)
   const lock = join(paths.ca_dir, '.ca.lock')
+  // One that names no process, from long enough ago
   mkdirSync(lock, { recursive: true })
   const past = new Date(Date.now() - CA_LOCK_STALE_MS - 1000)
   utimesSync(lock, past, past)
@@ -853,6 +854,14 @@ test('a lock left behind by a process that died is taken; one being held is wait
   const ca = new CertificateAuthority(paths)
   ca.ensure()
   assert.ok(existsSync(paths.caFile))
+  assert.ok(!existsSync(lock))
+
+  // One made a moment ago by a process that has exited since: taken at once
+  mkdirSync(lock)
+  writeFileSync(join(lock, 'pid'), String(spawnSync(process.execPath, ['-e', '']).pid))
+  const started = Date.now()
+  assert.equal(new CertificateAuthority(paths).fingerprint(), ca.fingerprint())
+  assert.ok(Date.now() - started < CA_LOCK_STALE_MS)
   assert.ok(!existsSync(lock))
 
   // Several processes at once, on a machine with no CA yet: one makes it, and every one of them
@@ -886,6 +895,66 @@ test('a lock left behind by a process that died is taken; one being held is wait
   const onDisk = new X509Certificate(readFileSync(join(machine, 'ca.pem'))).fingerprint256
   assert.deepEqual(fingerprints, [onDisk, onDisk, onDisk, onDisk])
 })
+
+/** A process that holds the lock on the CA in directory, from long ago as far as the lock's time
+ *  says, and after a moment writes the fixture CA there and lets go. Resolves when it has exited */
+function holdLock(directory: string): Promise<void> {
+  const lock = join(directory, '.ca.lock')
+  mkdirSync(lock, { recursive: true })
+  const script =
+    "const fs = require('node:fs'), path = require('node:path');" +
+    'const [from, to, lock] = process.argv.slice(1);' +
+    'setTimeout(() => {' +
+    "  for (const file of ['ca-key.pem', 'ca.pem']) fs.copyFileSync(path.join(from, file), path.join(to, file));" +
+    '  fs.rmSync(lock, { recursive: true });' +
+    '}, 300)'
+  const from = new URL('./fixtures/certs/', import.meta.url).pathname
+  const child = spawn(process.execPath, ['-e', script, from, directory, lock], { stdio: 'inherit' })
+  writeFileSync(join(lock, 'pid'), String(child.pid))
+  const past = new Date(Date.now() - CA_LOCK_STALE_MS - 1000)
+  utimesSync(lock, past, past)
+  return new Promise((resolve) => child.on('close', () => resolve()))
+}
+
+// The lock is its holder's for as long as it lives, however long it takes: what it writes under it
+// is what a tunnel that waited loads, and a reset waits for it as well, so that the CA on disk is
+// the one it returns
+test('a lock held by a live process is waited for, however old: by a load, CA or none, and by a reset', async (t) => {
+  const paths = apart(t)
+  const exited = holdLock(paths.ca_dir)
+  assert.equal(new CertificateAuthority(paths).fingerprint(), fixtureInfo.fingerprint)
+  await exited
+
+  const ca = new CertificateAuthority(paths.withCaDir(join(tmpDir(t), 'other')))
+  ca.ensure()
+  const held = holdLock(ca.paths.ca_dir)
+  assert.equal(new CertificateAuthority(ca.paths).fingerprint(), fixtureInfo.fingerprint)
+  await held
+
+  const holding = holdLock(ca.paths.ca_dir)
+  const made = ca.reset()
+  await holding
+  assert.equal(
+    new X509Certificate(readFileSync(ca.paths.caFile)).fingerprint256,
+    made.fingerprint256,
+  )
+})
+
+test(
+  'a CA in a directory this user cannot write in is loaded without a lock',
+  // root writes wherever it likes, and Windows has no permission bits
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  (t) => {
+    // Registered before tmpDir(t): after hooks run in registration order, and its directory cannot
+    // be removed while this one stays read-only
+    let directory = ''
+    t.after(() => chmodSync(directory, 0o755))
+    directory = fixtureCa(t).paths.ca_dir
+    chmodSync(directory, 0o555)
+    const ca = new CertificateAuthority(Paths.inOneDirectory(directory))
+    assert.equal(ca.fingerprint(), fixtureInfo.fingerprint)
+  },
+)
 
 // ---------------------------------------------------------------- names
 

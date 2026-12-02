@@ -67,8 +67,8 @@ export const LEAF_VALIDITY_MS = 398 * 86_400_000
 /** notBefore is back-dated by this much: a phone whose clock runs a few minutes slow would
  *  otherwise reject a certificate minted a moment ago as not yet valid */
 export const CLOCK_SKEW_MS = 5 * 60_000
-/** How long a tunnel waits for another one that is making or taking over the CA, before it gives
- *  up; and how old that one's lock has to be to count as left behind by a process that died */
+/** How long a tunnel waits for another one that holds the CA's lock, before it gives up; and how
+ *  old a lock that names no process has to be to count as left behind by one that died */
 export const CA_LOCK_WAIT_MS = 30_000
 export const CA_LOCK_STALE_MS = 10_000
 /** What a decrypted connection is offered: the proxy parses HTTP/1.1 only, and a client that wanted
@@ -171,19 +171,17 @@ export class CertificateAuthority {
   #ensure(): Identity {
     if (this.#identity === null) {
       const { ca_dir: caDir, config_dir: configDir } = this.paths
-      if (hasCa(caDir)) {
-        this.#identity = this.#load(caDir)
-        this.#compareWithProject(this.#identity)
-      } else {
-        // Two tunnels started at once on a machine with no CA yet would each make one, and the
-        // one whose files lost would sign with a CA no device can install: whoever holds the lock
-        // makes it or takes it over, and whoever waited loads that
-        this.#identity = underLock(caDir, () => {
-          if (hasCa(caDir)) return this.#load(caDir)
-          if (configDir !== caDir && hasCa(configDir)) return this.#takeOver(configDir)
-          return this.#create()
-        })
-      }
+      // Read under the lock as well as written. Two tunnels started at once on a machine with no
+      // CA yet would each make one, and the one whose files lost would sign with a CA no device
+      // can install; and one that read while another reset could find the new key beside the old
+      // certificate. Whoever holds the lock makes the CA, takes it over or loads it, whole
+      const identity = underLock(caDir, () => {
+        if (hasCa(caDir)) return this.#load(caDir)
+        if (configDir !== caDir && hasCa(configDir)) return this.#takeOver(configDir)
+        return this.#create()
+      })
+      this.#compareWithProject(identity)
+      this.#identity = identity
     }
     return this.#identity
   }
@@ -248,7 +246,8 @@ export class CertificateAuthority {
   reset(): X509Certificate {
     this.#leaves.clear()
     this.#options.clear()
-    this.#identity = this.#create()
+    // Under the lock, so that a tunnel starting meanwhile loads the old CA or the new one, whole
+    this.#identity = underLock(this.paths.ca_dir, () => this.#create())
     return this.#identity.certificate
   }
 
@@ -331,17 +330,22 @@ export class CertificateAuthority {
     return { certificate, key: privateKey, subject, keyId }
   }
 
-  /** Both files written over in the CA's directory, made first if need be: the key, then the
-   *  certificate, renamed into place, so that a tunnel that finds a ca.pem finds the key with it */
+  /** Both files written over in the CA's directory, made first if need be. Each is written beside
+   *  itself, then both are renamed into place, the key first, so that a tunnel that finds a ca.pem
+   *  finds the key with it; a write that fails, out of space say, leaves the CA there as it was */
   #write(certificate: X509Certificate, key: KeyObject): void {
     mkdirSync(this.paths.ca_dir, { recursive: true })
-    writePrivateKey(this.paths.caKeyFile, String(key.export({ type: 'pkcs8', format: 'pem' })))
-    const partial = `${this.paths.caFile}.${process.pid}.tmp`
-    writeFileSync(partial, certificate.toString())
+    const { caFile, caKeyFile } = this.paths
+    const partialKey = `${caKeyFile}.${process.pid}.tmp`
+    const partialCertificate = `${caFile}.${process.pid}.tmp`
     try {
-      renameSync(partial, this.paths.caFile)
+      writePrivateKey(partialKey, String(key.export({ type: 'pkcs8', format: 'pem' })))
+      writeFileSync(partialCertificate, certificate.toString())
+      renameSync(partialKey, caKeyFile)
+      renameSync(partialCertificate, caFile)
     } catch (error) {
-      rmSync(partial, { force: true })
+      rmSync(partialKey, { force: true })
+      rmSync(partialCertificate, { force: true })
       throw error
     }
   }
@@ -501,38 +505,76 @@ function hasCa(directory: string): boolean {
 
 /**
  * work(), while this process alone holds the lock on the CA's directory: a directory made in it,
- * which mkdir makes or refuses in one step. Another process holding it is waited for, a few times
- * a second; one whose lock is older than CA_LOCK_STALE_MS died holding it, which nothing else
- * would clear, so it is taken. Synchronous, as everything else here is: a CA is made in well under
- * a second, and at startup.
+ * which mkdir makes or refuses in one step, with the pid of the process holding it. Another process
+ * holding it is waited for, a few times a second, for as long as it lives; a lock whose process is
+ * gone is taken, which nothing else would clear. Synchronous, as everything else here is: a CA is
+ * made in well under a second, and at startup.
+ *
+ * In a directory this process cannot write in there is no lock to take, and work() runs without
+ * one: the CA there is only read, and nothing that could write it is this user's tunnel.
  */
 function underLock<T>(directory: string, work: () => T): T {
-  mkdirSync(directory, { recursive: true })
   const lock = join(directory, '.ca.lock')
   const deadline = Date.now() + CA_LOCK_WAIT_MS
   for (;;) {
     try {
+      mkdirSync(directory, { recursive: true })
       mkdirSync(lock)
       break
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return work()
+      if (code !== 'EEXIST') throw error
     }
-    if (lockAge(lock) > CA_LOCK_STALE_MS) {
+    if (abandoned(lock)) {
       rmSync(lock, { recursive: true, force: true })
       continue
     }
     if (Date.now() > deadline) {
       throw new Error(
-        `Another tunnel has been making the CA in ${directory} for ${CA_LOCK_WAIT_MS / 1000}s; ` +
-          `if none is starting, remove ${lock}`,
+        `Another tunnel has held the lock on the CA in ${directory} for ` +
+          `${CA_LOCK_WAIT_MS / 1000}s; if none is starting, remove ${lock}`,
       )
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
   }
   try {
+    writeFileSync(join(lock, 'pid'), String(process.pid))
+  } catch (error) {
+    rmSync(lock, { recursive: true, force: true })
+    throw error
+  }
+  try {
     return work()
   } finally {
-    rmSync(lock, { recursive: true, force: true })
+    // Its own lock only: one another process took, judging this one gone, is that one's
+    if (holderOf(lock) === process.pid) rmSync(lock, { recursive: true, force: true })
+  }
+}
+
+/** Whether the process that took the lock is gone. Its pid is asked with signal 0, which is sent to
+ *  nobody; this process's own pid is an earlier process's, as this one holds no lock while it waits
+ *  for one. A lock that names no process yet is given CA_LOCK_STALE_MS to */
+function abandoned(lock: string): boolean {
+  const pid = holderOf(lock)
+  if (pid === null) return lockAge(lock) > CA_LOCK_STALE_MS
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    // EPERM: alive, and another user's
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
+/** The pid a lock names, or null when it names none that reads */
+function holderOf(lock: string): number | null {
+  try {
+    const pid = Number(readFileSync(join(lock, 'pid'), 'utf8'))
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : null
+  } catch {
+    return null
   }
 }
 
