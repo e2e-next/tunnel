@@ -54,7 +54,8 @@
       "truncated": false,
       "encrypted": false,
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 2,
@@ -90,7 +91,8 @@
       "truncated": false,
       "encrypted": false,
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 3,
@@ -124,7 +126,8 @@
       "truncated": false,
       "encrypted": false,
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 4,
@@ -160,7 +163,8 @@
       "truncated": false,
       "encrypted": false,
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 5,
@@ -187,7 +191,8 @@
       "truncated": false,
       "encrypted": true,
       "bytes_up": 1200,
-      "bytes_down": 3400
+      "bytes_down": 3400,
+      "error": null
     },
     {
       "seq": 6,
@@ -221,7 +226,8 @@
       "truncated": false,
       "encrypted": false,
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     }
   ],
   "summaries": [
@@ -252,7 +258,8 @@
       "truncated": false,
       "client": "",
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 2,
@@ -277,7 +284,8 @@
       "truncated": false,
       "client": "",
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 3,
@@ -302,7 +310,8 @@
       "truncated": false,
       "client": "192.168.1.23",
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 4,
@@ -327,7 +336,8 @@
       "truncated": false,
       "client": "",
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     },
     {
       "seq": 5,
@@ -352,7 +362,8 @@
       "truncated": false,
       "client": "192.168.1.23",
       "bytes_up": 1200,
-      "bytes_down": 3400
+      "bytes_down": 3400,
+      "error": null
     },
     {
       "seq": 6,
@@ -377,7 +388,8 @@
       "truncated": false,
       "client": "",
       "bytes_up": 0,
-      "bytes_down": 0
+      "bytes_down": 0,
+      "error": null
     }
   ],
   "aggregate": [

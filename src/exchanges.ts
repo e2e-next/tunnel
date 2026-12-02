@@ -51,7 +51,7 @@ export const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
   'transfer-encoding',
 ])
 
-export const EXCHANGE_KINDS = ['http', 'connect'] as const
+export const EXCHANGE_KINDS = ['http', 'connect', 'tls_failed'] as const
 export type ExchangeKind = (typeof EXCHANGE_KINDS)[number]
 export const BODY_ENCODINGS = ['json', 'text', 'base64'] as const
 export type BodyEncoding = (typeof BODY_ENCODINGS)[number]
@@ -219,12 +219,16 @@ export interface ExchangeResponse {
 }
 
 /**
- * One request and its answer, or one tunnel that was never decrypted.
+ * One request and its answer, one tunnel that was never decrypted, or one TLS handshake that
+ * failed.
  *
  * `kind` is `http` for a request we read and answered, and `connect` for a
  * CONNECT that was carried through untouched — the row Charles shows as
  * `<encrypted>`, which knows only the host, the port, the client and how many
- * bytes went each way.
+ * bytes went each way. `tls_failed` is a stream tunnel set out to decrypt whose
+ * TLS did not get through: most often the client refusing tunnel's certificate,
+ * because it does not trust the CA or pins its own. It knows the host, the port,
+ * the client and what OpenSSL said, in `error`.
  */
 export interface Exchange {
   seq: number
@@ -244,6 +248,8 @@ export interface Exchange {
   encrypted: boolean
   bytes_up: number
   bytes_down: number
+  /** Why the TLS of a `tls_failed` row failed, as OpenSSL put it; null on the other kinds */
+  error: string | null
 }
 
 // The three models: what parseExchange checks a line of the log, a recording or an import
@@ -286,6 +292,7 @@ const EXCHANGE_SCHEMA = model<Exchange>('Exchange', {
   encrypted: withDefault(bool, () => false),
   bytes_up: withDefault(int, () => 0),
   bytes_down: withDefault(int, () => 0),
+  error: withDefault(nullable(str), () => null),
 })
 
 /** An ExchangeRequest from the fields given and the defaults for the rest, a new object every
@@ -319,10 +326,14 @@ export function parseExchange(input: unknown): Exchange {
 }
 
 /** The key this exchange is aggregated under, and rules are written in: CONNECT:host:port for a
- *  tunnel, METHOD:host/path for the rest */
+ *  tunnel, TLS:host:port for a handshake that failed, METHOD:host/path for the rest. TLS: keeps
+ *  the failures in a row of their own, apart from the tunnels the same host had before it was
+ *  decrypted */
 export function exchangeKey(exchange: Exchange): string {
   const { method, host, port, path } = exchange.request
-  return exchange.kind === 'connect' ? `CONNECT:${host}:${port}` : `${method}:${host}${path}`
+  if (exchange.kind === 'connect') return `CONNECT:${host}:${port}`
+  if (exchange.kind === 'tls_failed') return `TLS:${host}:${port}`
+  return `${method}:${host}${path}`
 }
 
 /** The flat row a list view shows: everything but the headers and bodies. It is what SSE sends
@@ -351,6 +362,7 @@ export interface ExchangeSummary {
   client: string
   bytes_up: number
   bytes_down: number
+  error: string | null
 }
 
 /** The flat row a list view shows: everything but the headers and bodies */
@@ -383,10 +395,11 @@ export function exchangeSummary(exchange: Exchange): ExchangeSummary {
     client: exchange.client,
     bytes_up: exchange.bytes_up,
     bytes_down: exchange.bytes_down,
+    error: exchange.error,
   }
 }
 
-/** What a keyword search looks through: host, path, query, status, rule */
+/** What a keyword search looks through: host, path, query, status, rule, and why the TLS failed */
 function haystack(exchange: Exchange, withBody: boolean): string {
   const { request, response } = exchange
   const parts = [
@@ -399,6 +412,7 @@ function haystack(exchange: Exchange, withBody: boolean): string {
     exchange.matched_by ?? '',
     exchange.mode ?? '',
     response !== null ? String(response.status) : '',
+    exchange.error ?? '',
   ]
   if (withBody) {
     parts.push(bodyText(request.body, request.body_encoding))
@@ -645,6 +659,8 @@ export interface ExchangeFilters {
   last?: number | null
   unmatched?: boolean
   encrypted?: boolean
+  /** The client's address, as the exchange has it; '' is not given */
+  client?: string | null
   /** A keyword; '' is not given */
   q?: string | null
   /** Let the keyword search the bodies too */
@@ -812,7 +828,7 @@ export class ExchangeLog {
    * 400, and it does so before anything is looked through.
    */
   select(filters: ExchangeFilters = {}): Exchange[] {
-    const { key, host, since, last, unmatched, encrypted, q, q_body } = filters
+    const { key, host, since, last, unmatched, encrypted, client, q, q_body } = filters
     const parsed = key ? parseKey(key) : null
     const needle = q ? q.toLowerCase() : null
     const selected: Exchange[] = []
@@ -822,6 +838,7 @@ export class ExchangeLog {
       if (unmatched && !exchange.unmatched) continue
       if (encrypted && !exchange.encrypted) continue
       if (host && !hostMatches(host, request.host)) continue
+      if (client && exchange.client !== client) continue
       if (
         parsed !== null &&
         !keyMatches(parsed, request.method, request.host, request.port, request.path)
@@ -906,6 +923,28 @@ export class ExchangeLog {
         encrypted: true,
         bytes_up: bytesUp,
         bytes_down: bytesDown,
+      }),
+    )
+  }
+
+  /** Log a stream tunnel set out to decrypt whose TLS failed, with what OpenSSL said, its newline
+   *  cut off. Returns null, and records nothing, when recording is switched off. The host is kept
+   *  as given */
+  recordTlsFailure(host: string, port: number, client: string, error: string): Exchange | null {
+    if (!this.#configManager.getConfig().auto_record_requests) return null
+
+    return this.#append(
+      makeExchange({
+        kind: 'tls_failed',
+        request: makeExchangeRequest({
+          method: 'CONNECT',
+          scheme: 'https',
+          host,
+          port,
+          url: `${host}:${port}`,
+        }),
+        client,
+        error: error.trimEnd(),
       }),
     )
   }

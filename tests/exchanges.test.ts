@@ -71,6 +71,7 @@ interface RequestsParams {
   last?: number
   unmatched?: 1
   encrypted?: 1
+  client?: string
   q?: string
   q_body?: 1
 }
@@ -556,6 +557,50 @@ test('a tunnel nobody decrypted is its own kind of row', async (t) => {
   assert.ok(keys.includes('CONNECT:secure.example.com:443'), String(keys))
 })
 
+test('a TLS handshake that failed is a row of its own, with what OpenSSL said', async (t) => {
+  const env = await makeEnv(t)
+  await env.send({ path: '/api/feed' })
+  const reason = 'SSL alert number 48\n'
+  env.log.recordTlsFailure('pinned.example.com', 443, '192.168.1.23', reason)
+
+  const rows = (await env.requests({ each: 1 })).requests
+  const row = rows[1]
+
+  assert.deepEqual(
+    [row?.kind, row?.key, row?.method],
+    ['tls_failed', 'TLS:pinned.example.com:443', 'CONNECT'],
+  )
+  assert.deepEqual([row?.host, row?.port, row?.client], ['pinned.example.com', 443, '192.168.1.23'])
+  // The newline OpenSSL ends its message with is cut
+  assert.deepEqual([row?.error, row?.status, row?.encrypted], ['SSL alert number 48', null, false])
+  // The other kinds have no error
+  assert.equal(rows[0]?.error, null)
+  // A keyword finds it by the reason
+  const found = (await env.requests({ each: 1, q: 'alert number' })).requests
+  assert.deepEqual(
+    found.map((entry) => entry.seq),
+    [row?.seq],
+  )
+  const keys = (await env.requests()).requests.map((entry) => entry.key)
+  assert.ok(keys.includes('TLS:pinned.example.com:443'), String(keys))
+})
+
+test('client selects the rows of one client, as the exchange has its address', async (t) => {
+  const env = await makeEnv(t)
+  env.log.recordTlsFailure('pinned.example.com', 443, '192.168.1.23', 'refused')
+  env.log.recordConnect('secure.example.com', 443, '192.168.1.24', 1, 2)
+  env.log.recordTlsFailure('pinned.example.com', 443, '192.168.1.24', 'refused')
+
+  const rows = (await env.requests({ each: 1, client: '192.168.1.24' })).requests
+
+  assert.deepEqual(
+    rows.map((row) => row.seq),
+    [2, 3],
+  )
+  // Empty is not given
+  assert.equal((await env.requests({ each: 1, client: '' })).requests.length, 3)
+})
+
 // ---------------------------------------------------------------- the aggregate
 
 test('the aggregate counts calls and reports the last answer', async (t) => {
@@ -1025,6 +1070,7 @@ test('with auto_record_requests off nothing is recorded, kept, written or sent, 
 
   assert.equal(env.log.recordHttp(makeRequest(), makeResponse(), { elapsed_ms: 0 }), null)
   assert.equal(env.log.recordConnect('pinned.example.com', 443, '127.0.0.1', 1, 2), null)
+  assert.equal(env.log.recordTlsFailure('pinned.example.com', 443, '127.0.0.1', 'refused'), null)
 
   assert.deepEqual(env.log.all(), [])
   assert.equal(env.log.lastSeq, 0)
@@ -1181,6 +1227,7 @@ const EXCHANGE_FIELDS = [
   'encrypted',
   'bytes_up',
   'bytes_down',
+  'error',
 ]
 const REQUEST_FIELDS = [
   'method',
@@ -1219,6 +1266,7 @@ const SUMMARY_FIELDS = [
   'client',
   'bytes_up',
   'bytes_down',
+  'error',
 ]
 // The 8 a row starts with, then the 9 every exchange under its key updates
 const AGGREGATE_FIELDS = [
@@ -1433,6 +1481,7 @@ test("exchangeSummary is the flat row a list view shows, its size the answer's o
     client: '192.168.1.23',
     bytes_up: 0,
     bytes_down: 0,
+    error: null,
   })
   assert.deepEqual(Object.keys(summary), SUMMARY_FIELDS)
   // A copy of the query
@@ -1829,6 +1878,7 @@ test('parseExchange fills in what is missing, drops what it does not know and pu
     encrypted: false,
     bytes_up: 0,
     bytes_down: 7,
+    error: null,
   })
   assert.deepEqual(Object.keys(parsed), EXCHANGE_FIELDS)
   assert.deepEqual(Object.keys(parsed.request), REQUEST_FIELDS)
@@ -1873,6 +1923,7 @@ test('parseExchange fills in what is missing, drops what it does not know and pu
     encrypted: false,
     bytes_up: 0,
     bytes_down: 0,
+    error: null,
   })
   assert.deepEqual(Object.keys(made), EXCHANGE_FIELDS)
   assert.deepEqual(Object.keys(made.request), REQUEST_FIELDS)

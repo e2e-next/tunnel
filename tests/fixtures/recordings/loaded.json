@@ -163,7 +163,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -211,7 +212,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -251,7 +253,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -289,7 +292,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -329,7 +333,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -378,7 +383,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -421,7 +427,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     },
     {
@@ -464,7 +471,8 @@
         "truncated": false,
         "encrypted": false,
         "bytes_up": 0,
-        "bytes_down": 0
+        "bytes_down": 0,
+        "error": null
       }
     }
   ],

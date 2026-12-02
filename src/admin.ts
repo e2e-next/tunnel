@@ -664,10 +664,21 @@ export function adminRouter(deps: AdminDeps, options?: AdminOptions): Hono {
         const last = query(c, 'last', int, null, issues)
         const unmatched = query(c, 'unmatched', bool, false, issues)
         const encrypted = query(c, 'encrypted', bool, false, issues)
+        const client = queryParam(c, 'client')
         const q = queryParam(c, 'q')
         const q_body = query(c, 'q_body', bool, false, issues)
         if (issues.length > 0) return invalid(c, issues)
-        const selected = log.select({ key, host, since, last, unmatched, encrypted, q, q_body })
+        const selected = log.select({
+          key,
+          host,
+          since,
+          last,
+          unmatched,
+          encrypted,
+          client,
+          q,
+          q_body,
+        })
         return c.json({
           requests: each ? selected.map(exchangeSummary) : aggregate(selected),
           // The highest seq the log has handed out, filters or no filters: what to pass as
