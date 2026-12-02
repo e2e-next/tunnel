@@ -4,10 +4,10 @@
 //
 // startTunnel() starts what `tunnel serve` starts, in its order, on free ports and in a temporary
 // configuration directory unless told otherwise, signing with this machine's CA as `tunnel serve`
-// does, and resolves with a handle. The handle's methods
-// are the admin API's endpoints, called in this process on the very Hono app the admin port
-// answers with, so the defaults, the checks and the words are the route's own; what the API
-// refuses rejects as a TunnelError. Nothing it starts holds the process open.
+// does, and resolves with a handle. The handle's methods are the admin API's endpoints, called in
+// this process on the very Hono app the admin port answers with, so the defaults, the checks and
+// the words are the route's own; what the API refuses rejects as a TunnelError. Nothing it starts
+// holds the process open.
 //
 // Exported are startTunnel, setLogSink, TunnelError and types. The handle's class is not: a test
 // has no business making one, or reaching past the Tunnel interface.
