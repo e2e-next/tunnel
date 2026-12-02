@@ -1,0 +1,33 @@
+name: Bug report
+description: tunnel did something it should not. An agent can draft this with report_issue, or `tunnel report` from a shell.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What tunnel did, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The rule or scenario, and the `tunnel check` call with what it answered. Leave out tokens and cookies; describe response bodies by their shape.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: tunnel version (`tunnel --version`), Node version, OS.
+      placeholder: |
+        - tunnel 3.1.1
+        - Node v22.18.0
+        - darwin 25.6.0 arm64
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Recent errors in tunnel.log
+      description: The ERROR and WARNING lines near the end of tunnel.log in the state directory, if there are any.
+      render: text

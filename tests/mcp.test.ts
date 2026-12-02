@@ -25,7 +25,7 @@ import { isJsonObject, type JsonObject, type JsonValue, parseJson } from '../src
 import * as mcp from '../src/mcp.ts'
 import { makeRequest, makeResponse, type Request } from '../src/messages.ts'
 import type { TunnelRequestConfig } from '../src/models.ts'
-import { AGENTS_GUIDE, VERSION } from '../src/package-info.ts'
+import { AGENTS_GUIDE, ISSUES_URL, VERSION } from '../src/package-info.ts'
 import { makeAdminEnv } from './support/admin-env.ts'
 import { BASE, captureIo } from './support/cli.ts'
 import { runTunnel } from './support/target.ts'
@@ -41,7 +41,7 @@ interface Reply {
 
 // A registry that does nothing useful on purpose. The protocol layer only ever reads name,
 // description and inputSchema out of it and calls run, so a fake pair of tools tests it exactly as
-// well as the real sixteen would
+// well as the real seventeen would
 const FAKE_TOOLS: mcp.McpTools = [
   {
     name: 'echo',
@@ -623,24 +623,26 @@ const TOOL_TABLE = [
   'get_recording',
   // Proving a rule from outside, through the port a device points at
   'check',
+  // When tunnel itself is what is wrong
+  'report_issue',
 ]
 
 // The health check for the table as a whole, and the one test a new tool has to come through.
 // Nothing here is about what a tool does: the round trips around it cover that, one tool at a time.
-// This is about what a model is handed before it calls anything: sixteen names to pick between,
+// This is about what a model is handed before it calls anything: seventeen names to pick between,
 // and for each one a schema saying which fields exist and what each of them is for. A field with a
 // type and no sentence is a field the model guesses the meaning of, and guessing is the thing this
 // server was written to put an end to
-test('the table is sixteen tools and every schema is one a model can use', async (t) => {
+test('the table is seventeen tools and every schema is one a model can use', async (t) => {
   const listed = await listTools(
     mcp.buildTools(() => BASE, fakeDeps(t, refuse)),
     22,
   )
 
   const names = listed.map((tool) => tool.name)
-  // Sixteen is a count the README commits to, so it is asserted as a count rather than left to be
+  // Seventeen is a count the README commits to, so it is asserted as a count rather than left to be
   // read off the list
-  assert.equal(names.length, 16)
+  assert.equal(names.length, 17)
   assert.deepEqual(names, TOOL_TABLE)
   // Two tools under one name would be a tool the client cannot reach
   assert.equal(new Set(names).size, names.length)
@@ -1522,6 +1524,93 @@ test('check sends a real request through the proxy port', async (t) => {
   assert.equal(request.contentType, 'application/json')
 })
 
+// --------------------------------------------------------------------------- report_issue
+
+// A draft and nothing more: what the agent said, what tunnel knows of where it runs, the secrets
+// gone, and a link the person opens themselves. The server is only read, never written to
+test('report_issue drafts an issue with the environment added and secrets scrubbed', async (t) => {
+  const { deps, calls } = await mcpEnv(t)
+  const tools = mcp.buildTools(() => BASE, {
+    ...deps,
+    env: { ...deps.env, HOME: '/home/someone' },
+  })
+
+  const result = await toolCall(tools, 'report_issue', {
+    title: 'replay answers 500 for a recorded GET',
+    what: 'Expected the recording; got a 500. Sent Authorization: Bearer abc.def',
+    steps: 'tunnel set GET /v5/feed --replay\n"x-api-key": "k-123"\nscript at /home/someone/p/a.js',
+  })
+
+  assert.equal(result.isError, false, text(result))
+  const draft = parseJson(text(result)) as JsonObject
+  assert.equal(draft.title, 'replay answers 500 for a recorded GET')
+  const body = String(draft.body)
+  assert.ok(body.startsWith('### What happened\n\nExpected the recording'), body)
+  assert.ok(body.includes('### Steps to reproduce'), body)
+  assert.ok(body.includes(`- tunnel ${VERSION}\n`), body)
+  assert.ok(body.includes('- driven through MCP'), body)
+  assert.ok(body.includes('- default mode passthrough, 0 rules'), body)
+  for (const secret of ['abc.def', 'k-123', '/home/someone']) {
+    assert.ok(!body.includes(secret), `${secret} in ${body}`)
+  }
+  assert.ok(body.includes('~/p/a.js'), body)
+  // No log, no section for it
+  assert.ok(!body.includes('tunnel.log'), body)
+  const url = new URL(String(draft.url))
+  assert.equal(`${url.origin}${url.pathname}`, `${ISSUES_URL}/new`)
+  assert.equal(url.searchParams.get('title'), draft.title)
+  assert.equal(url.searchParams.get('body'), body)
+  assert.ok(String(draft.next).startsWith('Nothing has been sent.'), String(draft.next))
+  assert.ok(String(draft.next).includes('gh issue create --repo github.com/e2e-next/tunnel'))
+  assert.deepEqual(
+    calls.map((call) => `${call.method} ${call.url.slice(BASE.length)}`),
+    ['GET /__admin__/health', 'GET /__admin__/config'],
+  )
+})
+
+// A server that will not start is among the things worth reporting, so nothing answering is a line
+// of the environment rather than a refusal. tunnel.log is read where this command would put it, and
+// only its complaints go in
+test('report_issue drafts with nothing running, and keeps only the complaints in tunnel.log', async (t) => {
+  const deps = fakeDeps(t, refuse)
+  writeFileSync(
+    join(deps.cwd, 'tunnel.log'),
+    'INFO:tunnel.app:listening\nERROR:tunnel.app:listen EADDRINUSE 0.0.0.0:8888\n' +
+      'WARNING:tunnel.proxy:refused 10.0.0.9\nINFO:tunnel.app:stopped\n',
+  )
+  const tools = mcp.buildTools(() => BASE, deps)
+
+  const result = await toolCall(tools, 'report_issue', {
+    title: 'serve exits at once',
+    what: 'tunnel serve --background never answers',
+  })
+
+  assert.equal(result.isError, false, text(result))
+  const body = String((parseJson(text(result)) as JsonObject).body)
+  assert.ok(body.includes(`- tunnel ${VERSION}, no server answering\n`), body)
+  assert.ok(!body.includes('Steps to reproduce'), body)
+  assert.ok(
+    body.endsWith(
+      '### Recent errors in tunnel.log\n\n```text\n' +
+        'ERROR:tunnel.app:listen EADDRINUSE 0.0.0.0:8888\n' +
+        'WARNING:tunnel.proxy:refused 10.0.0.9\n```',
+    ),
+    body,
+  )
+})
+
+test('report_issue refuses a title or a what that says nothing', async (t) => {
+  const tools = mcp.buildTools(() => BASE, fakeDeps(t, refuse))
+
+  for (const [args, said] of [
+    [{ title: ' ', what: 'x' }, 'give a title: one line saying what tunnel got wrong'],
+    [{ title: 'x', what: '' }, 'say what happened, and what was expected instead'],
+  ] as const) {
+    const result = await toolCall(tools, 'report_issue', args)
+    assert.deepEqual(result, { content: [{ type: 'text', text: said }], isError: true })
+  }
+})
+
 // ----------------------------------------------------------------------------- edge cases
 
 /** A message as the one line a client sends it in */
@@ -2171,6 +2260,8 @@ test('a field a tool requires is named when it is missing, and nothing is sent',
     ['get_recording', { session: 'default' }, "missing required argument 'seq'"],
     ['check', {}, "missing required argument 'method'"],
     ['check', { method: 'GET' }, "missing required argument 'url'"],
+    ['report_issue', {}, "missing required argument 'title'"],
+    ['report_issue', { title: 'x' }, "missing required argument 'what'"],
     ['record', {}, 'action is one of start, stop and status, not null'],
   ])
 })

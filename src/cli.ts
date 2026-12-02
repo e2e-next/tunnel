@@ -6,7 +6,7 @@
 // http://127.0.0.1:8000, which --base or TUNNEL_BASE overrides; a background server on another
 // port is found through its pid file.
 //
-// This module is the entry point and the command table, the one place the 44 help pages are
+// This module is the entry point and the command table, the one place the 45 help pages are
 // written; the commands live in the cli-*.ts modules. main() takes its streams and its outside world as arguments and
 // returns the exit code rather than exiting, so the tests run it in process.
 import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
@@ -29,6 +29,7 @@ import {
   DEFAULT_ADMIN_PORT,
   defaultBase,
   defaultDeps,
+  issueReport,
   print,
   printError,
 } from './cli-common.ts'
@@ -67,7 +68,7 @@ import {
 import { PROJECT_DIR_NAME } from './config.ts'
 import { UserError } from './errors.ts'
 import { buildTools, serveStdio } from './mcp.ts'
-import { AGENTS_GUIDE, VERSION } from './package-info.ts'
+import { AGENTS_GUIDE, ISSUES_URL, VERSION } from './package-info.ts'
 import { DEFAULT_PROXY_HOST, DEFAULT_PROXY_PORT } from './proxy.ts'
 
 /**
@@ -135,7 +136,7 @@ function complete(
 /** set --script's help */
 const SCRIPT_HELP = 'a JavaScript or TypeScript file defining handler(ctx), run per request'
 
-/** The 44 pages. The order matters: a help page lists arguments in the order they are added */
+/** The 45 pages. The order matters: a help page lists arguments in the order they are added */
 function commandTable(base: string): CommandSpec<CommandHandler> {
   return {
     name: 'tunnel',
@@ -744,6 +745,22 @@ const COMMANDS: readonly CommandSpec<CommandHandler>[] = [
     handler: cmdCheck,
   },
   {
+    name: 'report',
+    help: 'draft a GitHub issue about tunnel itself; nothing is sent',
+    positionals: [
+      { dest: 'title', help: 'one line saying what tunnel got wrong' },
+      { dest: 'what', help: 'what happened, and what was expected instead' },
+    ],
+    options: [
+      {
+        flags: ['--steps'],
+        metavar: 'TEXT',
+        help: 'how to make it happen again: the rule, and the check call with its answer',
+      },
+    ],
+    handler: cmdReport,
+  },
+  {
     name: 'ca',
     help: 'the CA certificate devices install so tunnel can decrypt HTTPS',
     subcommands: {
@@ -851,6 +868,33 @@ function cmdAgents(_args: Args, io: CliIo): number {
   }
   io.stdout.write(guide)
   return 0
+}
+
+/**
+ * tunnel report: drafts an issue about tunnel itself, with the environment added and secrets
+ * scrubbed, and prints it with a link that opens it filled in. Nothing is sent: filing it is the
+ * person's own click, once they have read it.
+ */
+async function cmdReport(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
+  const draft = await issueReport(
+    deps,
+    args.base as string,
+    {
+      title: args.title as string,
+      what: args.what as string,
+      steps: (args.steps as string | null) ?? null,
+    },
+    'the CLI',
+  )
+  print(io, { ...draft }, args.json === true, [
+    draft.title,
+    '',
+    draft.body,
+    '',
+    draft.url === null
+      ? `Too long for a link: paste it into ${ISSUES_URL}/new, or use \`gh issue create --body-file\`.`
+      : `Nothing has been sent. To file it, read it through, then open: ${draft.url}`,
+  ])
 }
 
 /**

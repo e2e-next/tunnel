@@ -35,6 +35,7 @@
 | `tunnel ssl ls / add / rm / on / off`、`tunnel ssl exclude add / rm` | 哪些 host 被解密 |
 | `tunnel ca info / export / install / reset` | 设备要装的那份 CA |
 | `tunnel check METHOD URL [-q K=V] [-d BODY]` | 经代理口真打一发并打印回答 |
+| `tunnel report TITLE WHAT [--steps TEXT]` | 起草一个关于 tunnel 本身的 GitHub issue（密钥已抹掉），打印出来并附上提交用的链接；什么都不发出去 |
 | `tunnel --version` | 版本号，`GET /__admin__/health` 也会报它 |
 
 `tunnel set` 接受 `-d JSON\|@file`、`--script FILE`、`--target URL`、

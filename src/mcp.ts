@@ -1,6 +1,6 @@
 // `tunnel mcp`: MCP on stdin and stdout, so a coding agent drives tunnel with typed tools.
 // serveStdio reads the lines and writes the answers, dispatch answers one message, and buildTools
-// makes the sixteen tools. buildTools and serveStdio keep the signatures cli.ts calls them by, and
+// makes the seventeen tools. buildTools and serveStdio keep the signatures cli.ts calls them by, and
 // a change to either goes with the lines of cmdMcp in cli.ts that call them. At run time it may
 // import only cli-common.ts and what cli-common.ts may import, so that cli.ts → mcp.ts →
 // cli-common.ts stays one way.
@@ -14,6 +14,7 @@ import {
   CliError,
   type CliDeps,
   expandScenario,
+  issueReport,
   keyFor,
   displayPath,
   detailText,
@@ -29,7 +30,7 @@ import {
 } from './cli-common.ts'
 import { repr } from './errors.ts'
 import { isJsonObject, isRawJson, type JsonObject, type JsonValue, parseJson } from './json.ts'
-import { AGENTS_GUIDE, VERSION } from './package-info.ts'
+import { AGENTS_GUIDE, ISSUES_URL, VERSION } from './package-info.ts'
 
 // Every revision this server answers for, newest first. It is what server/discover reports and
 // what an incoming request is checked against, so it is the modern era's whole half of version
@@ -336,6 +337,14 @@ const RECORDING_FILTERS: readonly string[] = ['session', 'key', 'host']
 // choice is, not only that it got it wrong once
 const ONE_SOURCE =
   'give only one of json_response, json_file, script, script_file, target and replay'
+
+// What report_issue's answer tells the agent to do with it, at the moment it has the draft in hand.
+// The repository as gh takes it, HOST/OWNER/REPO, is the issues address without its scheme and tail
+const REPORT_NEXT =
+  'Nothing has been sent. Show the user the title and body; file it only if they agree: open ' +
+  'url in their browser, or, when url is null or they prefer it, `gh issue create --repo ' +
+  `${ISSUES_URL.replace(/^https?:\/\//, '').replace(/\/issues$/, '')} --title <title> ` +
+  '--body-file <a file holding body>`.'
 
 /** One property of a tool's schema: what it takes, and what it is for. Every field gets a
  *  sentence, because the schema is the whole of what the model is told before it calls. A field
@@ -821,6 +830,26 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
     return { ...answer }
   }
 
+  /** An issue about tunnel itself, drafted and never sent: the person files it, having read it.
+   *  Needs no running server, since one that will not start is among the things worth reporting */
+  async function reportIssue(args: JsonObject): Promise<JsonValue> {
+    const base = resolveBase()
+    // Both looked up before either is judged
+    const title = need(args, 'title')
+    const what = need(args, 'what')
+    const draft = await issueReport(
+      deps,
+      base,
+      {
+        title: asString(title, 'title'),
+        what: asString(what, 'what'),
+        steps: args.steps == null ? null : asString(args.steps, 'steps'),
+      },
+      'MCP',
+    )
+    return { ...draft, next: REPORT_NEXT }
+  }
+
   // The key a rule is stored under, said the same way wherever one is named rather than built.
   // set_mock is the exception and takes method and path, because it writes a rule that has no key
   // to be copied off yet
@@ -1172,6 +1201,27 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         ['method', 'url'],
       ),
       run: check,
+    },
+    {
+      name: 'report_issue',
+      description:
+        'Draft a GitHub issue about tunnel itself misbehaving; nothing is sent. Only once check ' +
+        'has reproduced it and a rule or script of your own is ruled out. tunnel adds its ' +
+        'version, Node, the OS and the last errors in tunnel.log, and scrubs secrets. Show the ' +
+        'user the draft and file it only if they agree. Needs no running server.',
+      inputSchema: schema(
+        {
+          title: field('string', 'one line saying what tunnel got wrong'),
+          what: field('string', 'what happened, and what was expected instead'),
+          steps: field(
+            'string',
+            'how to make it happen again: the rule or scenario, and the check call with what ' +
+              'it answered. Describe bodies and recordings by their shape rather than pasting them',
+          ),
+        },
+        ['title', 'what'],
+      ),
+      run: reportIssue,
     },
   ]
 }

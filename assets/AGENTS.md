@@ -70,6 +70,7 @@ tunnel ssl ls                                      # what is decrypted, and what
 tunnel check GET https://api.example.com/v5/feed   # one request through the proxy port
 tunnel wait POST /v5/pay --timeout 30              # block until the client calls it
 tunnel reset                                       # clear script state between test cases
+tunnel report 'TITLE' 'what happened' --steps '…'  # draft an issue about tunnel; sends nothing
 ```
 
 `tunnel set` only touches the fields it is given. `tunnel check` sends one
@@ -408,6 +409,18 @@ as its handler, with a script's `ctx` and return values, that lives in the test
 process alone, unseen by the CLI, MCP and the panel.
 [docs/typescript-tests.md](https://github.com/e2e-next/tunnel/blob/main/docs/typescript-tests.md)
 has the rest.
+
+## When tunnel itself is wrong
+
+A crash, a 500 from the admin API, an answer that contradicts the rule: before
+blaming tunnel, reproduce it with `check` and rule out a rule or script of your
+own. Then `report_issue` (`tunnel report TITLE WHAT --steps TEXT`) drafts a
+GitHub issue. tunnel adds its version, Node, the OS and the last errors in
+`tunnel.log`, and scrubs header values that carry a session, tokens and the
+home directory. Nothing is sent: show the person the draft and file it only if
+they agree, by opening the `url` it returns or with `gh issue create` when the
+draft is too long for a link. Describe bodies and recordings by their shape
+rather than pasting them; the draft goes to a public tracker.
 
 ## Watch out for
 

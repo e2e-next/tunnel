@@ -271,7 +271,7 @@ test('answerText decodes an answer in its charset, else in UTF-8', () => {
   }
 })
 
-test('cli-common exports the sixteen names src/mcp.ts builds on', () => {
+test('cli-common exports the seventeen names src/mcp.ts builds on', () => {
   // A name that went missing or changed fails here, before src/mcp.ts fails to compile
   for (const name of [
     'api',
@@ -287,6 +287,7 @@ test('cli-common exports the sixteen names src/mcp.ts builds on', () => {
     'saveSslPolicy',
     'sslPatch',
     'checkRequest',
+    'issueReport',
   ] as const) {
     assert.equal(typeof common[name], 'function', name)
   }

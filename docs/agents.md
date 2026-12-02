@@ -76,7 +76,7 @@ and the CA fingerprint off the banner. A tool call with nothing answering says
 so, and names `tunnel serve --background` and its npx form,
 `npx -y tunnel-use serve --background`.
 
-Sixteen tools, cut by what an agent actually does rather than one per endpoint,
+Seventeen tools, cut by what an agent actually does rather than one per endpoint,
 because every schema sits in every prompt whether it is called or not:
 
 | | Tool | What it does |
@@ -97,3 +97,4 @@ because every schema sits in every prompt whether it is called or not:
 | | `list_recordings` | one row per recorded call |
 | | `get_recording` | one recording in full, redacted like `get_request`: what a `ctx.recorded()` script will be handed |
 | proving it | `check` | one real request through the proxy port, verified with tunnel's own CA — the step before handing a script on |
+| when tunnel is wrong | `report_issue` | draft a GitHub issue about tunnel itself, with its version, Node, the OS and the last errors in `tunnel.log` added and secrets scrubbed; nothing is sent, and like `guide` it needs no running server |

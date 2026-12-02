@@ -36,6 +36,7 @@ be written before or after the subcommand.
 | `tunnel ssl ls / add / rm / on / off`, `tunnel ssl exclude add / rm` | which hosts are decrypted |
 | `tunnel ca info / export / install / reset` | the CA devices install |
 | `tunnel check METHOD URL [-q K=V] [-d BODY]` | send one request through the proxy port and print the answer |
+| `tunnel report TITLE WHAT [--steps TEXT]` | draft a GitHub issue about tunnel itself, secrets scrubbed, and print it with a link that files it; nothing is sent |
 | `tunnel --version` | the version, which `GET /__admin__/health` also reports |
 
 `tunnel set` takes `-d JSON\|@file`, `--script FILE`, `--target URL`,

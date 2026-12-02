@@ -1,8 +1,8 @@
 // What the tunnel command's modules share: the outside world they are handed (CliIo, CliDeps),
 // the two errors a command ends with, printing, finding the server that a pid file describes,
-// calling its admin API, reading the files a user names, and sending check's request through the
-// proxy port with the CA it is checked against. The command modules import it rather than one
-// another, and src/mcp.ts builds its tools on it.
+// calling its admin API, reading the files a user names, sending check's request through the
+// proxy port with the CA it is checked against, and drafting an issue about tunnel itself. The
+// command modules import it rather than one another, and src/mcp.ts builds its tools on it.
 //
 // Nothing here reads process.stdout, process.env or process.cwd() but defaultDeps(), which the
 // entry points call once: every other function is handed io and deps.
@@ -10,7 +10,8 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import * as http from 'node:http'
 import { isIP } from 'node:net'
-import { isAbsolute } from 'node:path'
+import { arch, platform, release } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import type { Duplex, Readable, Writable } from 'node:stream'
 import * as tls from 'node:tls'
 import { CertificateAuthority } from './certs.ts'
@@ -18,6 +19,7 @@ import type { Args } from './cli-args.ts'
 import { type Paths, resolvePaths } from './config.ts'
 import { reasonOf, repr, UserError } from './errors.ts'
 import { redactHeaders } from './exchanges.ts'
+import { draftIssue, type IssueDraft, type IssueInput } from './issue.ts'
 import {
   isJsonObject,
   type JsonObject,
@@ -31,6 +33,7 @@ import { type LogSink, setLogSink } from './log.ts'
 import type { buildTools, serveStdio } from './mcp.ts'
 import { urlencode } from './messages.ts'
 import { DEFAULT_REDACT_HEADERS, type TunnelConfig } from './models.ts'
+import { VERSION } from './package-info.ts'
 
 /** How the CLI reaches the admin port. The global fetch is one; a test passes the admin app's
  *  request() (makeAdminEnv(t)'s fetch) */
@@ -404,6 +407,98 @@ export function redact(exchange: JsonObject, names: readonly string[]): void {
  *  recordings import all show it */
 export async function sessions(deps: CliDeps, base: string): Promise<JsonObject> {
   return (await call(deps, 'GET', api(base, '/sessions'))) as JsonObject
+}
+
+// How much of the end of tunnel.log a report reads, and how many of its complaints it keeps: the
+// last few are what the person was looking at, and a whole log is not a bug report
+const LOG_TAIL_BYTES = 64 * 1024
+const LOG_ERRORS = 10
+
+/** The last LOG_ERRORS lines of the log that say ERROR or WARNING, oldest first. A log that is not
+ *  there, which is every server not started with --background, has none */
+function recentErrors(path: string): string[] {
+  let text: string
+  try {
+    text = readFileSync(path).subarray(-LOG_TAIL_BYTES).toString('utf8')
+  } catch (error) {
+    if (!isSystemError(error)) throw error
+    return []
+  }
+  return text
+    .split(/\r?\n/)
+    .filter((line) => /^(ERROR|WARNING):/.test(line))
+    .slice(-LOG_ERRORS)
+}
+
+/**
+ * An issue about tunnel itself, drafted and never sent: report_issue and `tunnel report`. What the
+ * caller says goes in with what tunnel knows of where it runs: its version and the server's, Node,
+ * the OS, how a run is set, and the last complaints in tunnel.log. A server that is not answering
+ * is no reason to refuse: a server that will not start is one of the things worth reporting. via
+ * says which way tunnel was driven, MCP or the CLI.
+ */
+export async function issueReport(
+  deps: CliDeps,
+  base: string,
+  input: IssueInput,
+  via: string,
+): Promise<IssueDraft> {
+  if (input.title.trim() === '') {
+    throw new CliError('give a title: one line saying what tunnel got wrong')
+  }
+  if (input.what.trim() === '') {
+    throw new CliError('say what happened, and what was expected instead')
+  }
+  const server = await health(deps, base)
+  let config: JsonObject | null = null
+  if (server !== null) {
+    try {
+      const answer = await call(deps, 'GET', api(base, '/config'))
+      config = isJsonObject(answer) ? answer : null
+    } catch {
+      config = null
+    }
+  }
+
+  const environment = [
+    `tunnel ${VERSION}` +
+      (server === null
+        ? ', no server answering'
+        : server.version === VERSION
+          ? ''
+          : `, server ${detailText(server.version ?? null)}`),
+    `Node ${process.version}`,
+    `${platform()} ${release()} ${arch()}`,
+    `driven through ${via}`,
+  ]
+  if (server !== null && config !== null) {
+    const ssl = isJsonObject(config.ssl_proxying) ? config.ssl_proxying : {}
+    const recording = isJsonObject(server.recording) ? server.recording : {}
+    environment.push(
+      `default mode ${detailText(config.default_mode ?? null)}, ` +
+        `${detailText(server.mocks ?? null)} rules, ` +
+        `decryption ${ssl.enabled === true ? 'on' : 'off'}, ` +
+        `recording ${recording.active === true ? 'on' : 'off'}`,
+    )
+  }
+
+  // Where the server says its state is, else where this command would put it
+  const stateDir =
+    server !== null && typeof server.state_dir === 'string'
+      ? server.state_dir
+      : resolvePaths({ env: deps.env, cwd: deps.cwd }).state_dir
+  // The server's own list on top of the default one, never instead of it: an empty list there
+  // means show the values in the panel, not put them in a public issue
+  const names = new Set(DEFAULT_REDACT_HEADERS)
+  if (config !== null && Array.isArray(config.redact_headers)) {
+    for (const name of config.redact_headers) if (typeof name === 'string') names.add(name)
+  }
+  return draftIssue(input, {
+    environment,
+    errors: recentErrors(join(stateDir, 'tunnel.log')),
+    redact: [...names],
+    home: deps.env.HOME || deps.env.USERPROFILE || null,
+  })
 }
 
 /** The SSL Proxying Locations: the config's ssl_proxying, whole */

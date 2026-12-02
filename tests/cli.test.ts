@@ -708,3 +708,40 @@ test('agents prints the guide that ships with the package', async () => {
   const helpText = buildParser().formatHelp()
   assert.ok(helpText.includes('agents'))
 })
+
+// What report_issue drafts, for a person at a shell: the draft to read, then the link that files
+// it. Nothing is sent
+test('report prints the draft and the link that files it', async (t) => {
+  const { cli } = await run(t)
+
+  assert.equal(
+    await cli.run(
+      'report',
+      'check hangs',
+      'never answers; cookie: sid=1',
+      '--steps',
+      'tunnel check GET /a',
+    ),
+    0,
+  )
+  const { out, err } = cli.takeOutput()
+
+  assert.equal(err, '')
+  const lines = out.trimEnd().split('\n')
+  assert.equal(lines[0], 'check hangs')
+  assert.equal(lines[2], '### What happened')
+  assert.ok(out.includes('never answers; cookie: [REDACTED]'), out)
+  assert.ok(out.includes('- driven through the CLI'), out)
+  assert.ok(
+    lines
+      .at(-1)!
+      .startsWith(
+        'Nothing has been sent. To file it, read it through, then open: https://github.com/',
+      ),
+    out,
+  )
+
+  assert.equal(await cli.run('report', '--json', 'check hangs', 'never answers'), 0)
+  const draft = JSON.parse(cli.takeOutput().out)
+  assert.deepEqual(Object.keys(draft), ['title', 'body', 'url'])
+})
