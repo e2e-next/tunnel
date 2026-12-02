@@ -44,6 +44,17 @@ export const modeColor = {
   replay: 'amber',
 } as const
 
+/**
+ * What OpenSSL said, cut down to the reason a person reads: its message is
+ * "<hex>:error:<code>:SSL routines:<function>:<reason>:<file>:<line>:…", and
+ * only <reason> says anything ("tlsv1 alert unknown ca"). Anything that is not
+ * of that shape comes back as it is.
+ */
+export function tlsReason(error: string | null): string {
+  const match = /SSL routines:[^:]*:([^:]+)/.exec(error ?? '')
+  return match ? match[1] : (error ?? '')
+}
+
 /** A rule key is "METHOD:[host[:port]]/path" — split it for display. */
 export function splitKey(key: string): { method: string; host: string; path: string } {
   const colon = key.indexOf(':')

@@ -59,7 +59,7 @@ export interface Rule {
 export interface Summary {
   seq: number
   time: string
-  kind: 'http' | 'connect'
+  kind: 'http' | 'connect' | 'tls_failed'
   key: string
   method: string
   scheme: string
@@ -80,6 +80,8 @@ export interface Summary {
   client: string
   bytes_up: number
   bytes_down: number
+  /** Why the TLS of a tls_failed row failed, as OpenSSL put it; null otherwise */
+  error: string | null
 }
 
 /**

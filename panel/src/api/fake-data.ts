@@ -84,6 +84,7 @@ function row(o: Partial<Summary> & { seq: number; time: string; method: string; 
     client: '192.168.1.42',
     bytes_up: 0,
     bytes_down: 0,
+    error: null,
     ...o,
   } as Summary
 }
@@ -103,7 +104,7 @@ export const summaries: Summary[] = [
   row({ seq: 34, time: TODAY + '12:05:55.200', method: 'GET', host: 'api.acme.test', path: '/v5/feed', query: { page: '2', per_page: '20' }, url: 'https://api.acme.test/v5/feed?page=2&per_page=20', status: 200, elapsed_ms: 58, size: 1170, matched_by: 'GET:api.acme.test/v5/feed', mode: 'script' }),
   row({ seq: 35, time: TODAY + '12:05:56.470', method: 'GET', host: 'assets.acme.test', path: '/config.json', status: 304, elapsed_ms: 14, size: 0, matched_by: null, mode: 'passthrough' }),
   row({ seq: 36, time: TODAY + '12:05:58.030', method: 'DELETE', host: 'api.acme.test', path: '/v5/likes/8873', status: 204, elapsed_ms: 41, size: 0, unmatched: true, mode: null }),
-  row({ seq: 37, time: TODAY + '12:05:59.512', method: 'CONNECT', host: 'graph.facebook.test', path: '', status: null, elapsed_ms: 640, size: 2210, kind: 'connect', key: 'CONNECT:graph.facebook.test:443', bytes_up: 810, bytes_down: 1400, url: 'graph.facebook.test:443' }),
+  row({ seq: 37, time: TODAY + '12:05:59.512', method: 'CONNECT', host: 'pay.acme.test', path: '', status: null, elapsed_ms: null, size: 0, kind: 'tls_failed', key: 'TLS:pay.acme.test:443', encrypted: false, url: 'pay.acme.test:443', error: '80A1B3F001000000:error:0A000418:SSL routines:ssl3_read_bytes:tlsv1 alert unknown ca:ssl/record/rec_layer_s3.c:918:SSL alert number 48' }),
   row({ seq: 38, time: TODAY + '12:06:00.884', method: 'GET', host: 'api.acme.test', path: '/v5/notifications', status: 200, elapsed_ms: 33, size: 402, unmatched: true, mode: null }),
   row({ seq: 39, time: TODAY + '12:06:01.340', method: 'POST', host: 'api.acme.test', path: '/v5/events/batch', status: 202, elapsed_ms: 2004, size: 46, matched_by: 'POST:api.acme.test/v5/events/*', mode: 'script' }),
   row({ seq: 40, time: TODAY + '12:06:02.123', method: 'GET', host: 'api.acme.test', path: '/v5/feed', query: { page: '1', per_page: '20', refresh: 'true' }, url: 'https://api.acme.test/v5/feed?page=1&per_page=20&refresh=true', status: 200, elapsed_ms: 64, size: 1184, matched_by: 'GET:api.acme.test/v5/feed', mode: 'script' }),

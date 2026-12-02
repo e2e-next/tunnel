@@ -56,7 +56,8 @@ function matches(call: Summary, f: TrafficFilters): boolean {
     call.host.toLowerCase().includes(needle) ||
     call.url.toLowerCase().includes(needle) ||
     String(call.status ?? '').includes(needle) ||
-    (call.matched_by ?? '').toLowerCase().includes(needle)
+    (call.matched_by ?? '').toLowerCase().includes(needle) ||
+    (call.error ?? '').toLowerCase().includes(needle)
   )
 }
 
