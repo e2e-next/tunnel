@@ -203,7 +203,8 @@ export class CertificateAuthority {
 
   /** A project whose config directory holds a CA other than the machine's, which it no longer signs
    *  with: said at every start, since a device that trusts only that one fails every HTTPS request
-   *  until it installs this one. A ca.pem there that cannot be read is no CA to compare */
+   *  until it installs this one, or until the project is started with that directory as its CA's,
+   *  which is the way to keep it. A ca.pem there that cannot be read is no CA to compare */
   #compareWithProject(identity: Identity): void {
     const { ca_dir: caDir, config_dir: configDir } = this.paths
     if (configDir === caDir || !hasCa(configDir)) return
@@ -217,8 +218,10 @@ export class CertificateAuthority {
     if (theirs === ours) return
     log.warning(
       `${configDir} holds a CA of its own (${theirs}), but tunnel signs with this machine's, in ` +
-        `${caDir} (${ours}). A device that trusts only the first has to install the second. ` +
-        `Delete ca.pem and ca-key.pem from ${configDir} to stop this warning.`,
+        `${caDir} (${ours}). A device that trusts only the first has to install the second, ` +
+        `unless this project keeps its own: start it with --ca-dir ${configDir} (caDir in the ` +
+        `library, or TUNNEL_CA_DIR). Delete ca.pem and ca-key.pem from ${configDir} to stop ` +
+        'this warning.',
     )
   }
 

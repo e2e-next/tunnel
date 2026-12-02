@@ -41,7 +41,9 @@ copies that one over as the machine's, so the devices that trust it need not
 install another. Once the machine has one, a project's own `ca.pem` is no
 longer signed with, and if it differs, the server says so at every start with
 both fingerprints; a device that trusts only the project's has to install the
-machine's. Delete the project's two files to stop the warning.
+machine's, unless that project keeps its own: start it with `--ca-dir
+<project>/.tunnel` (`caDir` in the library). Delete the project's two files to
+stop the warning.
 
 Whoever has `ca-key.pem` can read the HTTPS of every device that trusts it:
 keep it out of git and out of anything you hand round. To share one CA across

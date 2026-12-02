@@ -813,9 +813,16 @@ test("when the project and the machine each have a CA, the machine's signs, and 
     logs.text(),
     `WARNING:tunnel.certs:${paths.config_dir} holds a CA of its own (${fixtureInfo.fingerprint}), ` +
       `but tunnel signs with this machine's, in ${paths.ca_dir} (${ours}). A device that trusts ` +
-      'only the first has to install the second. Delete ca.pem and ca-key.pem from ' +
-      `${paths.config_dir} to stop this warning.`,
+      'only the first has to install the second, unless this project keeps its own: start it ' +
+      `with --ca-dir ${paths.config_dir} (caDir in the library, or TUNNEL_CA_DIR). Delete ca.pem ` +
+      `and ca-key.pem from ${paths.config_dir} to stop this warning.`,
   )
+
+  // What the warning offers: the project's directory as the CA's keeps its own CA, and says nothing
+  logs.records.length = 0
+  const kept = new CertificateAuthority(paths.withCaDir(paths.config_dir))
+  assert.equal(kept.fingerprint(), fixtureInfo.fingerprint)
+  assert.equal(logs.records.length, 0)
 
   // The same CA in both, as a takeover leaves them, says nothing
   logs.records.length = 0
