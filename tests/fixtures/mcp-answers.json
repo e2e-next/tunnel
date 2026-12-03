@@ -12,10 +12,15 @@
     "tools": [
       {
         "name": "status",
-        "description": "Whether tunnel is up and how it is set right now: version, its directories, the CA's among them, how many rules and logged requests it holds, the session in hand, whether recording is on, the proxy address a device points at, the CA fingerprint, which instance this is, if one, and how many instances it has opened (a tunnel of its own for each device, at GET /__admin__/instances), and what every session on disk holds. Make this the first call.",
+        "description": "Whether tunnel is up and how it is set right now: version, its directories, the CA's among them, how many rules and logged requests it holds, the session in hand, whether recording is on, the proxy address a device points at, the CA fingerprint, which instance this is, if one, and how many instances it has opened (a tunnel of its own for each device; the instances tool lists them), and what every session on disk holds. Make this the first call.",
         "inputSchema": {
           "type": "object",
-          "properties": {}
+          "properties": {
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
+            }
+          }
         }
       },
       {
@@ -35,6 +40,10 @@
             "key": {
               "type": "string",
               "description": "a rule key as list_mocks reports it, METHOD:/path or METHOD:host/path"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -147,6 +156,10 @@
             "description": {
               "type": "string",
               "description": "a note, shown by list_mocks"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
@@ -164,6 +177,10 @@
             "key": {
               "type": "string",
               "description": "a rule key as list_mocks reports it, METHOD:/path or METHOD:host/path"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
@@ -188,6 +205,10 @@
             "replace": {
               "type": "boolean",
               "description": "clear the rules configured now first"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -237,6 +258,10 @@
             "q_body": {
               "type": "boolean",
               "description": "let the keyword search the bodies too"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -254,6 +279,10 @@
             "raw": {
               "type": "boolean",
               "description": "show header values instead of [REDACTED]"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
@@ -293,6 +322,10 @@
               "items": {
                 "type": "string"
               }
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
@@ -318,6 +351,10 @@
             "requests": {
               "type": "boolean",
               "description": "clear the request log"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -365,6 +402,10 @@
             "replay_marker": {
               "type": "boolean",
               "description": "whether a replayed answer says so, with an x-tunnel-replay header"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -393,6 +434,10 @@
             "enabled": {
               "type": "boolean",
               "description": "the master switch: off decrypts nothing, however long the include list is"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           }
         }
@@ -415,6 +460,10 @@
             "session": {
               "type": "string",
               "description": "record into this session, moving the run onto it; with start only"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
@@ -492,11 +541,44 @@
             "data": {
               "type": "string",
               "description": "a request body: JSON written out, @path to read it from a file here, or plain text"
+            },
+            "instance": {
+              "type": "string",
+              "description": "act on the server's instance of this name, as the instances tool lists them, instead of the server"
             }
           },
           "required": [
             "method",
             "url"
+          ]
+        }
+      },
+      {
+        "name": "instances",
+        "description": "The server's instances: a tunnel of its own for each device tested side by side, on two ports of its own, starting from a copy of the server's settings and rules. add makes one or finds it, and answers its proxy port, which the device points at; then pass instance to the other tools to act on it. sync makes one the same as the server again.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "description": "list them, make or find one, or stop one and remove its rules, log and directory",
+              "enum": [
+                "list",
+                "add",
+                "remove"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "description": "the instance, with add or remove: letters, digits, dot, dash and underscore"
+            },
+            "sync": {
+              "type": "boolean",
+              "description": "with add: make one there is the same as the server again, its rules and settings the server's and its scripts' state cleared, its request log kept"
+            }
+          },
+          "required": [
+            "action"
           ]
         }
       },

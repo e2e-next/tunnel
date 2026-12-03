@@ -23,6 +23,8 @@ import { CertificateAuthority } from '../src/certs.ts'
 import { Paths } from '../src/config.ts'
 import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
 import { Instances, startOne } from '../src/instances.ts'
+import { type JsonObject } from '../src/json.ts'
+import { buildTools } from '../src/mcp.ts'
 import { cliRunner } from './support/cli.ts'
 import { captureLogs } from './support/logs.ts'
 import { connectTunnel, viaProxy } from './support/proxy-client.ts'
@@ -721,6 +723,53 @@ test('--instance NAME is that instance in place of the server; a name it has not
     cli.takeOutput().err,
     `error: the tunnel at ${server.adminUrl} has no instance named b (it has a)\n`,
   )
+})
+
+test("MCP's instance acts on that instance in place of the server, and its instances tool lists, makes and removes them", async (t) => {
+  const server = await start(t)
+  const { deps } = cliRunner({ fetch, cwd: tmpDir(t) })
+  const tools = new Map(buildTools(() => server.adminUrl, deps).map((tool) => [tool.name, tool]))
+  const run = (name: string, args: JsonObject) => tools.get(name)!.run(args) as Promise<any>
+
+  assert.deepEqual(await run('instances', { action: 'list' }), { instances: [] })
+  const a = (await run('instances', { action: 'add', name: 'a' })) as Instance
+  assert.equal(a.created, true)
+
+  await run('set_mock', {
+    instance: 'a',
+    method: 'GET',
+    path: 'api.example.test/v1/feed',
+    json_response: { from: 'a' },
+  })
+  const keys = async (args: JsonObject) =>
+    ((await run('list_mocks', args)).mocks as { key: string }[]).map(({ key }) => key)
+  assert.deepEqual(await keys({ instance: 'a' }), [FEED])
+  assert.deepEqual(await keys({}), [])
+  // A device on a's proxy port is answered by a's rule, which a's log alone has, and waits see
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).json(), { from: 'a' })
+  const waited = await run('wait_for_request', {
+    instance: 'a',
+    method: 'GET',
+    path: 'api.example.test/v1/feed',
+    timeout: 5,
+  })
+  assert.equal(waited.timed_out, false)
+  assert.deepEqual(await logged(server.adminUrl), [])
+  // status says which it is talking to
+  assert.deepEqual((await run('status', { instance: 'a' })).instance, {
+    name: 'a',
+    parent: server.adminUrl,
+  })
+  assert.equal((await run('status', {})).instances, 1)
+
+  await assert.rejects(run('list_mocks', { instance: 'b' }), {
+    message: `the tunnel at ${server.adminUrl} has no instance named b (it has a)`,
+  })
+  await assert.rejects(run('instances', { action: 'nope' }), {
+    message: "action is one of list, add and remove, not 'nope'",
+  })
+  assert.deepEqual(await run('instances', { action: 'remove', name: 'a' }), { deleted: 'a' })
+  assert.deepEqual((await run('instances', { action: 'list' })).instances, [])
 })
 
 test("the server's ca/reset in the middle of an instance's handshakes leaves both signing with the new CA, the same one", async (t) => {

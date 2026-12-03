@@ -1,6 +1,6 @@
 // `tunnel mcp`: MCP on stdin and stdout, so a coding agent drives tunnel with typed tools.
 // serveStdio reads the lines and writes the answers, dispatch answers one message, and buildTools
-// makes the seventeen tools. buildTools and serveStdio keep the signatures cli.ts calls them by, and
+// makes the eighteen tools. buildTools and serveStdio keep the signatures cli.ts calls them by, and
 // a change to either goes with the lines of cmdMcp in cli.ts that call them. At run time it may
 // import only cli-common.ts and what cli-common.ts may import, so that cli.ts → mcp.ts →
 // cli-common.ts stays one way.
@@ -14,6 +14,7 @@ import {
   CliError,
   type CliDeps,
   expandScenario,
+  instanceBase,
   issueReport,
   keyFor,
   displayPath,
@@ -504,13 +505,22 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
   // One queue to a buildTools
   let sslTurn: Promise<unknown> = Promise.resolve()
 
+  /** Where a tool that acts on one tunnel sends its calls: the server, or the instance of it that
+   *  instance names (named-instances), looked up as --instance looks it up. Without one, nothing
+   *  is asked before the tool's own call */
+  async function baseOf(args: JsonObject): Promise<string> {
+    const base = resolveBase()
+    const name = args.instance ?? null
+    return name === null ? base : instanceBase(deps, base, asString(name, 'instance'))
+  }
+
   /** /health and /sessions, as one object. Both, because the answer to "what am I talking to"
    *  spans them: health knows the version, the directories, the proxy address and the CA
    *  fingerprint, and /sessions knows what every session on disk holds, which is what a replay has
    *  to choose between. They name the same session with the same value, so the merge is flat and
    *  loses nothing. Asked one after the other */
-  async function status(): Promise<JsonObject> {
-    const base = resolveBase()
+  async function status(args: JsonObject): Promise<JsonObject> {
+    const base = await baseOf(args)
     return {
       ...asObject(await call(deps, 'GET', api(base, '/health')), 'the answer from /health'),
       ...asObject(await call(deps, 'GET', api(base, '/sessions')), 'the answer from /sessions'),
@@ -539,7 +549,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  /mocks hand back the same shape, and that shape is what apply_scenario takes, so a round trip
    *  through here is how a set of rules is copied or edited wholesale */
   async function listMocks(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     const key = args.key ?? null
     return call(deps, 'GET', api(base, '/mocks'), {
       params: truthy(key) ? { key: queryValue(key) } : null,
@@ -551,7 +561,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  copy the key off. keyFor decides what the first segment means: something with a dot, a colon
    *  or a wildcard in it is a host, anything else is a path that is given its leading slash back */
   async function setMock(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     // Both looked up before either is judged
     const method = need(args, 'method')
     const path = need(args, 'path')
@@ -595,7 +605,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
 
   /** DELETE /mocks: the rule goes, the request log stays */
   async function deleteMock(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     return call(deps, 'DELETE', api(base, '/mocks'), {
       params: { key: queryValue(need(args, 'key')) },
     })
@@ -607,7 +617,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  same reason set_mock reads a path. An inline scenario is the one an agent worked out in its
    *  head, which has nothing to write to disk first */
   async function applyScenario(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     const file = args.file ?? null
     const inline = args.scenario ?? null
     if (file !== null && inline !== null) {
@@ -632,7 +642,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
 
   /** GET /requests: what the client actually called */
   async function listRequests(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     return call(deps, 'GET', api(base, '/requests'), { params: filters(args) })
   }
 
@@ -641,7 +651,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  often than it is replayed, so the values that carry a session go out as [REDACTED] unless
    *  raw says the real value is the point */
   async function getRequest(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     const path = `/requests/${detailText(need(args, 'seq'))}`
     const exchange = await call(deps, 'GET', api(base, path))
     if (truthy(args.raw)) return exchange
@@ -657,7 +667,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  reported as one: the answer carries timed_out and the seqs seen so far, which is the thing
    *  the caller came to assert on, the same judgement as the CLI exiting 3 with its data intact */
   async function waitForRequest(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     // Worked out before the key. A timeout or a count of null is the default, as null is for every
     // other field
     const timeout = Math.min(toNumber(args.timeout ?? 10, 'timeout'), MAX_WAIT_SECONDS)
@@ -686,7 +696,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  than the log. The two answers are merged flat: cleared and last_seq are what the two
    *  endpoints call their own news, and neither name means anything different here */
   async function reset(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     const answer: JsonObject = {}
     if (truthy(args.state) || !truthy(args.requests)) {
       const key = args.key ?? null
@@ -707,7 +717,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  puts a test run on another account's recorded traffic. A field not passed is not sent, so
    *  nothing is reset by being left out */
   async function setConfig(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     const fields: JsonObject = {}
     for (const name of CONFIG_FIELDS) {
       const value = args[name]
@@ -725,7 +735,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    * `tunnel ssl add` makes, so the two cannot come to disagree.
    */
   async function decrypt(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     // hosts that truthy calls true have to be a list, and one that is not is refused as asStrings
     // refuses it, before anything is queued: a string would be taken apart and each of its
     // characters saved as a host. Only whether it is a list: what is in it goes on as it is, for
@@ -757,7 +767,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  tool, because they are one question, whether this run is keeping what passes through it, and
    *  three schemas would sit in the model's context forever to describe one switch */
   async function record(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     // Read as it is rather than with need: one that is missing is None in the sentence below
     const action = args.action
     if (action === 'start') {
@@ -813,7 +823,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
    *  proxy it went through and the seconds it took as well; both are for the line the CLI writes
    *  for a person, and neither is part of the answer */
   async function check(args: JsonObject): Promise<JsonValue> {
-    const base = resolveBase()
+    const base = await baseOf(args)
     // Both looked up before either is judged
     const method = need(args, 'method')
     const url = need(args, 'url')
@@ -829,6 +839,25 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
     )
     // Spread, since TypeScript takes an object literal for JSON and an interface not
     return { ...answer }
+  }
+
+  /** The server's instances: list them, make or find one, or remove one. Three endpoints behind
+   *  one tool, as record has them, and the server's always: an instance opens none */
+  async function instances(args: JsonObject): Promise<JsonValue> {
+    const base = resolveBase()
+    const action = args.action
+    if (action === 'list') return call(deps, 'GET', api(base, '/instances'))
+    if (action === 'add') {
+      const name = asString(need(args, 'name'), 'name')
+      return call(deps, 'POST', api(base, '/instances'), {
+        json: { name, sync: truthy(args.sync) },
+      })
+    }
+    if (action === 'remove') {
+      const name = asString(need(args, 'name'), 'name')
+      return call(deps, 'DELETE', api(base, `/instances/${encodeURIComponent(name)}`))
+    }
+    throw new CliError(`action is one of list, add and remove, not ${shown(action)}`)
   }
 
   /** An issue about tunnel itself, drafted and never sent: the person files it, having read it.
@@ -858,6 +887,13 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
     'string',
     'a rule key as list_mocks reports it, METHOD:/path or METHOD:host/path',
   )
+  // Which tunnel a tool acts on, where the server has instances: one device's, rather than the
+  // server's own
+  const instanceField = field(
+    'string',
+    "act on the server's instance of this name, as the instances tool lists them, instead of " +
+      'the server',
+  )
 
   return [
     {
@@ -867,9 +903,9 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         'among them, how many rules and logged requests it holds, the session in hand, whether ' +
         'recording is on, the proxy address a device points at, the CA fingerprint, which ' +
         'instance this is, if one, and how many instances it has opened (a tunnel of its own ' +
-        'for each device, at GET /__admin__/instances), and what every session on disk holds. ' +
-        'Make this the first call.',
-      inputSchema: NO_ARGUMENTS,
+        'for each device; the instances tool lists them), and what every session on disk ' +
+        'holds. Make this the first call.',
+      inputSchema: schema({ instance: instanceField }),
       run: status,
     },
     {
@@ -886,7 +922,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
       description:
         'Every rule as it stands, whole, in the shape apply_scenario takes back — so this is ' +
         'also how a set of rules is exported. A key narrows it to one.',
-      inputSchema: schema({ key: keyField }),
+      inputSchema: schema({ key: keyField, instance: instanceField }),
       run: listMocks,
     },
     {
@@ -960,6 +996,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
           ),
           enabled: field('boolean', 'false parks the rule without deleting it'),
           description: field('string', 'a note, shown by list_mocks'),
+          instance: instanceField,
         },
         ['method', 'path'],
       ),
@@ -968,7 +1005,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
     {
       name: 'delete_mock',
       description: 'Delete one rule. The request log is left alone.',
-      inputSchema: schema({ key: keyField }, ['key']),
+      inputSchema: schema({ key: keyField, instance: instanceField }, ['key']),
       run: deleteMock,
     },
     {
@@ -986,6 +1023,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
           'the scenario itself, as {"mocks": [...]} with an optional "config"',
         ),
         replace: field('boolean', 'clear the rules configured now first'),
+        instance: instanceField,
       }),
       run: applyScenario,
     },
@@ -1011,6 +1049,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         client: field('string', "only what came from this client's address"),
         q: field('string', 'keyword: host, path, query, status, rule, TLS error'),
         q_body: field('boolean', 'let the keyword search the bodies too'),
+        instance: instanceField,
       }),
       run: listRequests,
     },
@@ -1023,6 +1062,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         {
           seq: field('integer', 'the seq from list_requests with each'),
           raw: field('boolean', 'show header values instead of [REDACTED]'),
+          instance: instanceField,
         },
         ['seq'],
       ),
@@ -1057,6 +1097,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
             'name=value, repeatable: only count calls whose query carries this value',
             { items: { type: 'string' } },
           ),
+          instance: instanceField,
         },
         ['method', 'path'],
       ),
@@ -1072,6 +1113,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
         key: field('string', "only this rule's state, as a rule key; without it, every rule's"),
         state: field('boolean', 'clear ctx.state and the replay counters (the default)'),
         requests: field('boolean', 'clear the request log'),
+        instance: instanceField,
       }),
       run: reset,
     },
@@ -1107,6 +1149,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
           'boolean',
           'whether a replayed answer says so, with an x-tunnel-replay header',
         ),
+        instance: instanceField,
       }),
       run: setConfig,
     },
@@ -1135,6 +1178,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
           'boolean',
           'the master switch: off decrypts nothing, however long the include list is',
         ),
+        instance: instanceField,
       }),
       run: decrypt,
     },
@@ -1155,6 +1199,7 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
             'string',
             'record into this session, moving the run onto it; with start only',
           ),
+          instance: instanceField,
         },
         ['action'],
       ),
@@ -1206,10 +1251,39 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
             'string',
             'a request body: JSON written out, @path to read it from a file here, or plain text',
           ),
+          instance: instanceField,
         },
         ['method', 'url'],
       ),
       run: check,
+    },
+    {
+      name: 'instances',
+      description:
+        "The server's instances: a tunnel of its own for each device tested side by side, on two " +
+        "ports of its own, starting from a copy of the server's settings and rules. add makes " +
+        'one or finds it, and answers its proxy port, which the device points at; then pass ' +
+        'instance to the other tools to act on it. sync makes one the same as the server again.',
+      inputSchema: schema(
+        {
+          action: field(
+            'string',
+            'list them, make or find one, or stop one and remove its rules, log and directory',
+            { enum: ['list', 'add', 'remove'] },
+          ),
+          name: field(
+            'string',
+            'the instance, with add or remove: letters, digits, dot, dash and underscore',
+          ),
+          sync: field(
+            'boolean',
+            'with add: make one there is the same as the server again, its rules and settings ' +
+              "the server's and its scripts' state cleared, its request log kept",
+          ),
+        },
+        ['action'],
+      ),
+      run: instances,
     },
     {
       name: 'report_issue',

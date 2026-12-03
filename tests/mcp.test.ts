@@ -41,7 +41,7 @@ interface Reply {
 
 // A registry that does nothing useful on purpose. The protocol layer only ever reads name,
 // description and inputSchema out of it and calls run, so a fake pair of tools tests it exactly as
-// well as the real seventeen would
+// well as the real eighteen would
 const FAKE_TOOLS: mcp.McpTools = [
   {
     name: 'echo',
@@ -623,26 +623,28 @@ const TOOL_TABLE = [
   'get_recording',
   // Proving a rule from outside, through the port a device points at
   'check',
+  // The server's instances, one for each device tested side by side
+  'instances',
   // When tunnel itself is what is wrong
   'report_issue',
 ]
 
 // The health check for the table as a whole, and the one test a new tool has to come through.
 // Nothing here is about what a tool does: the round trips around it cover that, one tool at a time.
-// This is about what a model is handed before it calls anything: seventeen names to pick between,
+// This is about what a model is handed before it calls anything: eighteen names to pick between,
 // and for each one a schema saying which fields exist and what each of them is for. A field with a
 // type and no sentence is a field the model guesses the meaning of, and guessing is the thing this
 // server was written to put an end to
-test('the table is seventeen tools and every schema is one a model can use', async (t) => {
+test('the table is eighteen tools and every schema is one a model can use', async (t) => {
   const listed = await listTools(
     mcp.buildTools(() => BASE, fakeDeps(t, refuse)),
     22,
   )
 
   const names = listed.map((tool) => tool.name)
-  // Seventeen is a count the README commits to, so it is asserted as a count rather than left to be
+  // Eighteen is a count the docs commit to, so it is asserted as a count rather than left to be
   // read off the list
-  assert.equal(names.length, 17)
+  assert.equal(names.length, 18)
   assert.deepEqual(names, TOOL_TABLE)
   // Two tools under one name would be a tool the client cannot reach
   assert.equal(new Set(names).size, names.length)
