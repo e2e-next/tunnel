@@ -5,7 +5,7 @@ for byte, for the CLI to be held to.
 
 ## The files
 
-- **45 `--help` pages**, one per level of the command table:
+- **48 `--help` pages**, one per level of the command table:
   `<subcommand path joined with ->.txt`, `tunnel.txt` for the top level
   (`ssl-exclude-add.txt` is `tunnel ssl exclude add --help`).
   `tests/cli-args.test.ts` compares the page the CLI prints with each, byte for

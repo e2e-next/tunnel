@@ -865,8 +865,10 @@ export function buildTools(resolveBase: () => string, deps: CliDeps): McpTools {
       description:
         "Whether tunnel is up and how it is set right now: version, its directories, the CA's " +
         'among them, how many rules and logged requests it holds, the session in hand, whether ' +
-        'recording is on, the proxy address a device points at, the CA fingerprint, and what ' +
-        'every session on disk holds. Make this the first call.',
+        'recording is on, the proxy address a device points at, the CA fingerprint, which ' +
+        'instance this is, if one, and how many instances it has opened (a tunnel of its own ' +
+        'for each device, at GET /__admin__/instances), and what every session on disk holds. ' +
+        'Make this the first call.',
       inputSchema: NO_ARGUMENTS,
       run: status,
     },

@@ -1,14 +1,16 @@
 usage: tunnel [-h] [--base BASE] [--json] [--version]
-              {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca} ...
+              {serve,status,stop,instances,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca} ...
 
 tunnel: a local proxy and mock server — configure what each endpoint answers,
 watch the traffic, replay what was recorded
 
 positional arguments:
-  {serve,status,stop,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca}
+  {serve,status,stop,instances,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca}
     serve               start the admin port (127.0.0.1) and the proxy port
     status              whether a background server is running, and where
     stop                stop the server started with `serve --background`
+    instances           the instances of this server, a tunnel of its own for
+                        each device: list, add, remove
     init                create .tunnel/ here so this project keeps its own
                         config, state and recordings
     agents              print the guide for coding agents, for the version

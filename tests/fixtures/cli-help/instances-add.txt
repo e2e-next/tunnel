@@ -1,0 +1,12 @@
+usage: tunnel instances add [-h] [--base BASE] [--json] [--sync] NAME
+
+positional arguments:
+  NAME         letters, digits, dot, dash and underscore, as a directory
+
+options:
+  -h, --help   show this help message and exit
+  --base BASE  where the admin API answers (default http://127.0.0.1:8000)
+  --json       print raw JSON, errors included, for piping into jq
+  --sync       make one there is the same as the server again: the server's
+               settings and rules, its scripts' state cleared, its request log
+               kept

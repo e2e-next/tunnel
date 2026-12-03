@@ -50,7 +50,14 @@ import {
   cmdSslRm,
   cmdSslSwitch,
 } from './cli-rules.ts'
-import { cmdServe, cmdStatus, cmdStop } from './cli-server.ts'
+import {
+  cmdInstances,
+  cmdInstancesAdd,
+  cmdInstancesRm,
+  cmdServe,
+  cmdStatus,
+  cmdStop,
+} from './cli-server.ts'
 import {
   cmdCheck,
   cmdRecordingsExport,
@@ -246,6 +253,44 @@ const COMMANDS: readonly CommandSpec<CommandHandler>[] = [
     name: 'stop',
     help: 'stop the server started with `serve --background`',
     handler: cmdStop,
+  },
+  {
+    name: 'instances',
+    help: 'the instances of this server, a tunnel of its own for each device: list, add, remove',
+    handler: cmdInstances,
+    subcommands: {
+      dest: 'instances_command',
+      required: false,
+      commands: [
+        {
+          name: 'add',
+          help: 'the instance with this name, made from the server as it is where there is none',
+          positionals: [
+            {
+              dest: 'name',
+              metavar: 'NAME',
+              help: 'letters, digits, dot, dash and underscore, as a directory',
+            },
+          ],
+          options: [
+            {
+              flags: ['--sync'],
+              action: 'store_true',
+              help:
+                "make one there is the same as the server again: the server's settings and " +
+                "rules, its scripts' state cleared, its request log kept",
+            },
+          ],
+          handler: cmdInstancesAdd,
+        },
+        {
+          name: 'rm',
+          help: 'stop an instance, and remove its rules, its request log and its directory',
+          positionals: [{ dest: 'name', metavar: 'NAME' }],
+          handler: cmdInstancesRm,
+        },
+      ],
+    },
   },
   {
     name: 'init',

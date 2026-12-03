@@ -242,6 +242,13 @@ test('a background server stops its instances with it, and has them back on thei
   })
   assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED)).json(), { from: 'a' })
   assert.equal((await viaProxy(b.proxy.port, 'GET', FEED)).status, 404)
+  // status names them, with where each answers
+  assert.equal(await run('status'), 0)
+  const status = io.takeOutput().out
+  for (const { name, admin_url, proxy } of [a, b]) {
+    const line = `  instance ${name}  admin ${admin_url}  proxy 127.0.0.1:${proxy.port}\n`
+    assert.ok(status.includes(line), status)
+  }
 
   assert.equal(await run('stop'), 0)
   io.takeOutput()

@@ -14,6 +14,7 @@ import { test, type TestContext } from 'node:test'
 import { CertificateAuthority } from '../src/certs.ts'
 import { Paths } from '../src/config.ts'
 import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
+import { cliRunner } from './support/cli.ts'
 import { captureLogs } from './support/logs.ts'
 import { viaProxy } from './support/proxy-client.ts'
 import { tmpDir } from './support/tmp.ts'
@@ -441,4 +442,38 @@ test('an instance made afresh starts with no request log, not the one a director
   const { json } = await admin(again.admin_url, 'GET', '/requests')
   assert.deepEqual([json.requests, json.last_seq], [[], 0])
   await second.stop()
+})
+
+test('tunnel instances lists, makes and removes them, and ls names them at its top', async (t) => {
+  const server = await start(t)
+  const cli = cliRunner({ fetch, cwd: tmpDir(t), base: server.adminUrl })
+  const out = async (...argv: string[]) => {
+    assert.equal(await cli.run(...argv), 0, argv.join(' '))
+    return cli.takeOutput().out
+  }
+
+  assert.equal(await out('instances'), '(no instance: `tunnel instances add NAME` makes one)\n')
+  const made = await out('instances', 'add', 'a')
+  const [a] = (await admin(server.adminUrl, 'GET', '/instances')).json.instances as Instance[]
+  const line = `a  admin ${a!.admin_url}  proxy 127.0.0.1:${a!.proxy.port}`
+  assert.equal(made, `Made instance ${line}\n`)
+  assert.equal(await out('instances', 'add', 'a'), `Found instance ${line}\n`)
+  assert.equal(await out('instances', 'add', 'a', '--sync'), `Synced instance ${line}\n`)
+  assert.equal(await out('instances'), `${line}\n`)
+  assert.deepEqual(JSON.parse(await out('instances', '--json')), { instances: [a] })
+  const ls = (await out('ls')).split('\n')
+  assert.match(ls[0]!, /^config: /)
+  assert.equal(ls[1], `instance ${line}`)
+
+  assert.equal(await out('instances', 'rm', 'a'), 'Removed instance a\n')
+  assert.equal(await cli.run('instances', 'rm', 'a'), 1)
+  assert.equal(cli.takeOutput().err, 'error: the server answered 404: No instance named a\n')
+  // An instance opens none of its own, and says whose it is
+  await out('instances', 'add', 'b')
+  const [b] = (await admin(server.adminUrl, 'GET', '/instances')).json.instances as Instance[]
+  assert.equal(await cli.run('--base', b!.admin_url, 'instances'), 1)
+  assert.match(
+    cli.takeOutput().err,
+    /^error: the server answered 400: this is instance b of the tunnel at http/,
+  )
 })

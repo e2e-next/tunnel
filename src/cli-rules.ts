@@ -27,6 +27,7 @@ import {
   sslPolicy,
   userPath,
 } from './cli-common.ts'
+import { instanceLines } from './cli-server.ts'
 import { isJsonObject, type JsonObject, type JsonValue } from './json.ts'
 
 /** A rule as the admin API answers with it: what ls and set print of one */
@@ -51,6 +52,10 @@ export async function cmdLs(args: Args, io: CliIo, deps: CliDeps): Promise<void>
       `config: ${health.config_dir}  state: ${health.state_dir}  data: ${health.data_dir}  ` +
         `CA: ${health.ca_dir}\n`,
     )
+    // The server's instances, whose rules are their own: --base one's admin to list those
+    for (const line of await instanceLines(deps, base, health)) {
+      io.stdout.write(`instance ${line}\n`)
+    }
   }
   const lines = mocks.map(
     (mock) =>

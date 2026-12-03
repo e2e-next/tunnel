@@ -8,6 +8,8 @@ import { closeSync, fstatSync, openSync, readFileSync, rmSync, writeFileSync } f
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Args } from './cli-args.ts'
 import {
+  api,
+  call,
   CannotConnect,
   type CliDeps,
   CliError,
@@ -21,6 +23,7 @@ import {
   recordBase,
 } from './cli-common.ts'
 import { resolvePaths } from './config.ts'
+import type { InstanceRow } from './admin.ts'
 import { Instances, type Started, StartFailed, startOne } from './instances.ts'
 import { type JsonObject, stringifySpaced } from './json.ts'
 import { VERSION } from './package-info.ts'
@@ -358,6 +361,10 @@ export async function cmdStatus(args: Args, io: CliIo, deps: CliDeps): Promise<v
   // Which recordings this run replays and records into: what a test run switches, and the first
   // thing to check when a replay answers 404
   lines.push(`  session: ${answer.session}`)
+  // The instances it opened, each with where it answers: what a device of each points at
+  if (args.json !== true) {
+    for (const line of await instanceLines(deps, base, answer)) lines.push(`  instance ${line}`)
+  }
   print(io, { running: true, ...record, health: answer }, args.json === true, lines)
 }
 
@@ -427,4 +434,62 @@ export async function cmdStop(args: Args, io: CliIo, deps: CliDeps): Promise<num
 async function ended(deps: CliDeps, pid: number, base: string): Promise<boolean> {
   if (process.platform === 'win32') return (await health(deps, base)) === null
   return !processAlive(pid)
+}
+
+/** An instance as GET /instances lists it, one that did not start among them */
+type Listed = Omit<InstanceRow, 'admin_url' | 'proxy'> & {
+  admin_url: string | null
+  proxy: InstanceRow['proxy'] | null
+  error?: string
+}
+
+/** One instance, as a line: its name, then where it answers, or why it did not start */
+function instanceLine({ name, admin_url, proxy, error }: Listed): string {
+  return proxy === null
+    ? `${name}  did not start: ${error}`
+    : `${name}  admin ${admin_url}  proxy ${proxy.host}:${proxy.port}`
+}
+
+/** The lines of the instances of the server at base, health its answer: none, and no request,
+ *  where health says it has none. status and ls put them at their top */
+export async function instanceLines(
+  deps: CliDeps,
+  base: string,
+  health: JsonObject,
+): Promise<string[]> {
+  if (typeof health.instances !== 'number' || health.instances === 0) return []
+  const { instances } = (await call(deps, 'GET', api(base, '/instances'))) as unknown as {
+    instances: Listed[]
+  }
+  return instances.map(instanceLine)
+}
+
+/** tunnel instances: the instances of the server, one line each */
+export async function cmdInstances(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
+  const data = await call(deps, 'GET', api(args.base as string, '/instances'))
+  const { instances } = data as unknown as { instances: Listed[] }
+  const lines = instances.map(instanceLine)
+  print(io, data, args.json === true, lines.length > 0 ? lines : [NO_INSTANCE])
+}
+
+const NO_INSTANCE = '(no instance: `tunnel instances add NAME` makes one)'
+
+/** tunnel instances add: the instance with this name, made where there is none; --sync makes one
+ *  there is the same as the server again */
+export async function cmdInstancesAdd(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
+  const sync = args.sync === true
+  const data = await call(deps, 'POST', api(args.base as string, '/instances'), {
+    json: { name: args.name as string, sync },
+  })
+  const row = data as unknown as Listed & { created: boolean }
+  const what = row.created ? 'Made' : sync ? 'Synced' : 'Found'
+  print(io, data, args.json === true, [`${what} instance ${instanceLine(row)}`])
+}
+
+/** tunnel instances rm: stop an instance and remove it, its rules, its log and its directory */
+export async function cmdInstancesRm(args: Args, io: CliIo, deps: CliDeps): Promise<void> {
+  const name = args.name as string
+  const url = api(args.base as string, `/instances/${encodeURIComponent(name)}`)
+  const data = await call(deps, 'DELETE', url)
+  print(io, data, args.json === true, [`Removed instance ${name}`])
 }

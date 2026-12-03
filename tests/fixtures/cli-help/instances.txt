@@ -1,0 +1,13 @@
+usage: tunnel instances [-h] [--base BASE] [--json] {add,rm} ...
+
+positional arguments:
+  {add,rm}
+    add        the instance with this name, made from the server as it is
+               where there is none
+    rm         stop an instance, and remove its rules, its request log and its
+               directory
+
+options:
+  -h, --help   show this help message and exit
+  --base BASE  where the admin API answers (default http://127.0.0.1:8000)
+  --json       print raw JSON, errors included, for piping into jq
