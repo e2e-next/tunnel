@@ -361,9 +361,11 @@ export async function cmdStatus(args: Args, io: CliIo, deps: CliDeps): Promise<v
   // Which recordings this run replays and records into: what a test run switches, and the first
   // thing to check when a replay answers 404
   lines.push(`  session: ${answer.session}`)
-  // The instances it opened, each with where it answers: what a device of each points at
+  // The instances it opened, each with where it answers, under the first line: what a device of
+  // each points at
   if (args.json !== true) {
-    for (const line of await instanceLines(deps, base, answer)) lines.push(`  instance ${line}`)
+    const instances = await instanceLines(deps, base, answer)
+    lines.splice(1, 0, ...instances.map((line) => `  instance ${line}`))
   }
   print(io, { running: true, ...record, health: answer }, args.json === true, lines)
 }
