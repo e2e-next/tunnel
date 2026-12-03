@@ -204,6 +204,10 @@ export class Instances {
       }
       const records = this.#read()
       const recorded = records[checked]
+      if (recorded === undefined) {
+        const other = this.#sameButCase(checked, records)
+        if (other !== undefined) throw new UserError(butForCase(checked, other))
+      }
       const one = await this.#start(checked, recorded)
       this.#failed.delete(checked)
       this.#running.set(checked, one)
@@ -220,7 +224,10 @@ export class Instances {
       const records = this.#read()
       for (const name of Object.keys(records).sort()) {
         try {
-          const one = await this.#start(instanceName(name), records[name])
+          // Of two a hand gave instances.json, the second by sort, the first's directory
+          const other = this.#sameButCase(instanceName(name), {})
+          if (other !== undefined) throw new UserError(butForCase(name, other))
+          const one = await this.#start(name, records[name])
           this.#running.set(name, one)
           records[name] = portsOf(one)
         } catch (error) {
@@ -250,9 +257,12 @@ export class Instances {
       this.#failed.delete(checked)
       const { [checked]: _gone, ...records } = this.#read()
       this.#write(records)
-      const { config_dir, state_dir } = this.#pathsOf(checked)
-      for (const directory of new Set([config_dir, state_dir])) {
-        rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
+      // One that did not start for another's name but for case: the directories are that one's
+      if (this.#sameButCase(checked, records) === undefined) {
+        const { config_dir, state_dir } = this.#pathsOf(checked)
+        for (const directory of new Set([config_dir, state_dir])) {
+          rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
+        }
       }
       return true
     })
@@ -284,6 +294,14 @@ export class Instances {
   #serverOf(): Server {
     if (this.#server === null) throw new Error('the instances have no server yet')
     return this.#server
+  }
+
+  /** Another instance there is, running, not started or recorded, whose name is this one but for
+   *  case: its directory is this one's where case is not told apart, as on macOS and Windows */
+  #sameButCase(name: string, records: Records): string | undefined {
+    const lower = name.toLowerCase()
+    const names = [...this.#running.keys(), ...this.#failed.keys(), ...Object.keys(records)]
+    return names.find((other) => other !== name && other.toLowerCase() === lower)
   }
 
   /** <config_dir>/instances.json, beside the server's config.json: which instances there are is
@@ -386,6 +404,14 @@ export class Instances {
       }
     }
   }
+}
+
+/** Why a name that is another's but for case is not one */
+function butForCase(name: string, other: string): string {
+  return (
+    `${repr(name)} is the instance ${repr(other)} but for case: an instance is a directory, and ` +
+    `macOS and Windows take the two for one. Ask for ${repr(other)}, or for a name of its own`
+  )
 }
 
 /** An instance as GET /instances lists it */

@@ -72,6 +72,16 @@ async function logged(base: string): Promise<string[]> {
   return (json.requests as { key: string }[]).map(({ key }) => key)
 }
 
+/** The ports an instance listens on, as instances.json keeps them */
+const portsOf = ({ proxy, admin_url }: Instance) => ({
+  proxy_port: proxy.port,
+  admin_port: Number(new URL(admin_url).port),
+})
+
+/** instances.json in a server's config directory */
+const recordsIn = (configDir: string): unknown =>
+  JSON.parse(readFileSync(join(configDir, 'instances.json'), 'utf8'))
+
 test('an instance is asked for by name: again, it is the same, on the same ports; a name that is no directory name is 400', async (t) => {
   const server = await start(t)
 
@@ -100,6 +110,42 @@ test('an instance is asked for by name: again, it is the same, on the same ports
   const extra = { name: 'b', port: 9 }
   assert.equal((await admin(server.adminUrl, 'POST', '/instances', extra)).status, 422)
   assert.equal((await admin(server.adminUrl, 'GET', '/instances')).json.instances.length, 1)
+})
+
+// a and A are one directory on macOS and Windows: the second would clear the first's and share it
+test('a name that is one there is but for case is a 400 naming that one, which it leaves as it was', async (t) => {
+  const configDir = tmpDir(t)
+  const server = await start(t, { configDir })
+  const a = await instance(server, 'a')
+  await admin(a.admin_url, 'PATCH', '/mocks', { key: FEED, mode: 'json', json_response: { a: 1 } })
+
+  const { status, json } = await admin(server.adminUrl, 'POST', '/instances', { name: 'A' })
+
+  assert.equal(status, 400)
+  assert.match(json.detail, /^'A' is the instance 'a' but for case: /)
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).json(), { a: 1 })
+  assert.ok(existsSync(join(configDir, 'instances', 'a', 'config.json')))
+  const { json: listed } = await admin(server.adminUrl, 'GET', '/instances')
+  assert.deepEqual(
+    listed.instances.map(({ name }: Instance) => name),
+    ['a'],
+  )
+  assert.deepEqual(recordsIn(configDir), { a: portsOf(a) })
+  await server.stop()
+
+  // Two a hand gave instances.json: the second by sort does not start, and goes without taking
+  // the first's directory along
+  writeFileSync(join(configDir, 'instances.json'), JSON.stringify({ A: portsOf(a), a: portsOf(a) }))
+  const again = await start(t, { configDir })
+  const [first, second] = (await admin(again.adminUrl, 'GET', '/instances')).json.instances
+  assert.equal(first.name, 'A')
+  assert.equal(first.proxy.port, a.proxy.port)
+  assert.equal(second.name, 'a')
+  assert.match(second.error, /^'a' is the instance 'A' but for case: /)
+  assert.equal((await admin(again.adminUrl, 'DELETE', '/instances/a')).status, 200)
+  assert.ok(existsSync(join(configDir, 'instances', 'A')))
+  assert.deepEqual(recordsIn(configDir), { A: portsOf(a) })
+  await again.stop()
 })
 
 test('an instance is a whole tunnel, kept apart: its rules answer what comes through its own proxy port alone, which its own log alone has; its state resets alone; its mode and session are its own', async (t) => {
@@ -311,16 +357,6 @@ test("the server's stop() stops its instances, both ports of each", async (t) =>
     await refused(Number(new URL(each.admin_url).port))
   }
 })
-
-/** The ports an instance listens on, as instances.json keeps them */
-const portsOf = ({ proxy, admin_url }: Instance) => ({
-  proxy_port: proxy.port,
-  admin_port: Number(new URL(admin_url).port),
-})
-
-/** instances.json in a server's config directory */
-const recordsIn = (configDir: string): unknown =>
-  JSON.parse(readFileSync(join(configDir, 'instances.json'), 'utf8'))
 
 test('a server started again on its config directory has each instance it had back, on its two ports, with its rules, without being asked', async (t) => {
   const configDir = tmpDir(t)
