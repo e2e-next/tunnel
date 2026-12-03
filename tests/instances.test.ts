@@ -483,6 +483,36 @@ test('an instance instances.json names that cannot start is listed with why, and
   await second.stop()
 })
 
+test('an instances.json that cannot be read is left as it is: the server starts with no instance, and none is made or removed until it can be read', async (t) => {
+  const logs = captureLogs(t)
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  const a = await instance(first, 'a')
+  await admin(a.admin_url, 'PATCH', '/mocks', { key: FEED, mode: 'json', json_response: { a: 1 } })
+  await first.stop()
+  // A comma too many, as a hand leaves one
+  const file = join(configDir, 'instances.json')
+  const broken = readFileSync(file, 'utf8').replace(/}\n$/, '},\n')
+  writeFileSync(file, broken)
+
+  const second = await start(t, { configDir })
+
+  assert.deepEqual((await admin(second.adminUrl, 'GET', '/instances')).json.instances, [])
+  const said = `Could not read ${file}: `
+  assert.ok(logs.text().includes(`WARNING:tunnel.instances:${said}`), logs.text())
+  for (const [method, path, body] of [
+    ['POST', '/instances', { name: 'a' }],
+    ['DELETE', '/instances/a', undefined],
+  ] as const) {
+    const { status, json } = await admin(second.adminUrl, method, path, body)
+    assert.equal(status, 400, method)
+    assert.ok(json.detail.startsWith(said), json.detail)
+  }
+  assert.equal(readFileSync(file, 'utf8'), broken)
+  assert.ok(existsSync(join(configDir, 'instances', 'a', 'config.json')))
+  await second.stop()
+})
+
 test('an instance made afresh starts with no request log, not the one a directory of its name was left holding; a server that has none writes no instances.json', async (t) => {
   const configDir = tmpDir(t)
   const first = await start(t, { configDir })

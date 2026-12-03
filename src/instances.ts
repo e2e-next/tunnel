@@ -221,7 +221,14 @@ export class Instances {
    *  one that does not start at all is listed with why, and the others start all the same */
   restore(): Promise<void> {
     return this.#inTurn(async () => {
-      const records = this.#read()
+      let records: Records
+      try {
+        records = this.#read()
+      } catch (error) {
+        // The server starts all the same, with no instance
+        log.warning((error as Error).message)
+        return
+      }
       for (const name of Object.keys(records).sort()) {
         try {
           // Of two a hand gave instances.json, the second by sort, the first's directory
@@ -247,6 +254,7 @@ export class Instances {
   remove(name: string): Promise<boolean> {
     const checked = instanceName(name)
     return this.#inTurn(async () => {
+      const { [checked]: _gone, ...records } = this.#read()
       const one = this.#running.get(checked)
       if (one === undefined && !this.#failed.has(checked)) return false
       if (one !== undefined) {
@@ -255,7 +263,6 @@ export class Instances {
       }
       this.#running.delete(checked)
       this.#failed.delete(checked)
-      const { [checked]: _gone, ...records } = this.#read()
       this.#write(records)
       // One that did not start for another's name but for case: the directories are that one's
       if (this.#sameButCase(checked, records) === undefined) {
@@ -310,9 +317,9 @@ export class Instances {
     return join(this.#serverOf().started.manager.paths.config_dir, 'instances.json')
   }
 
-  /** instances.json, none where there is none. One that cannot be read is a warning and none: the
-   *  server starts all the same, with no instance. An object with no prototype, so that a name of
-   *  one, constructor or __proto__, is an instance's as any other */
+  /** instances.json, none where there is none. One that cannot be read is thrown, and never
+   *  written over: what a hand left there is fixed, not lost. An object with no prototype, so that
+   *  a name of one, constructor or __proto__, is an instance's as any other */
   #read(): Records {
     const file = this.#recordsFile()
     const records = Object.create(null) as Records
@@ -321,16 +328,14 @@ export class Instances {
       text = readFileSync(file, 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return records
-      log.warning(`Could not read ${file}: ${reasonOf(error)}`)
-      return records
+      throw unreadable(file, error)
     }
     try {
       const read = JSON.parse(text) as unknown
       if (isJsonObject(read)) return Object.assign(records, read)
       throw new Error('it does not hold a JSON object')
     } catch (error) {
-      log.warning(`Could not read ${file}: ${reasonOf(error)}`)
-      return records
+      throw unreadable(file, error)
     }
   }
 
@@ -406,6 +411,14 @@ export class Instances {
       }
     }
   }
+}
+
+/** instances.json that could not be read, and what that holds back */
+function unreadable(file: string, error: unknown): UserError {
+  return new UserError(
+    `Could not read ${file}: ${reasonOf(error)}. Until it can be, no instance starts with the ` +
+      'server, and none is made or removed: it is not written over',
+  )
 }
 
 /** Why a name that is another's but for case is not one */
