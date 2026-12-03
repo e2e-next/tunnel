@@ -483,6 +483,25 @@ test('an instance instances.json names that cannot start is listed with why, and
   await second.stop()
 })
 
+test('a name no instance can have, which a hand gave instances.json, is listed as not started, and DELETE removes it', async (t) => {
+  const configDir = tmpDir(t)
+  writeFileSync(
+    join(configDir, 'instances.json'),
+    JSON.stringify({ 'a b': { proxy_port: 0, admin_port: 0 } }),
+  )
+  const server = await start(t, { configDir })
+  const [listed] = (await admin(server.adminUrl, 'GET', '/instances')).json.instances
+  assert.equal(listed.name, 'a b')
+  assert.match(listed.error, /is not an instance name/)
+
+  const deleted = await admin(server.adminUrl, 'DELETE', '/instances/a%20b')
+
+  assert.deepEqual(deleted, { status: 200, json: { deleted: 'a b' } })
+  assert.deepEqual((await admin(server.adminUrl, 'GET', '/instances')).json.instances, [])
+  assert.deepEqual(recordsIn(configDir), {})
+  assert.equal((await admin(server.adminUrl, 'DELETE', '/instances/a%20b')).status, 400)
+})
+
 test('an instances.json that cannot be read is left as it is: the server starts with no instance, and none is made or removed until it can be read', async (t) => {
   const logs = captureLogs(t)
   const configDir = tmpDir(t)

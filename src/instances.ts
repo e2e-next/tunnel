@@ -250,23 +250,28 @@ export class Instances {
   }
 
   /** Stops the instance with this name and forgets it: its ports, its record and its directories
-   *  go. False where there is none */
+   *  go. False where there is none. One that did not start goes by any name, one that no instance
+   *  can have among them, which a hand gave instances.json */
   remove(name: string): Promise<boolean> {
-    const checked = instanceName(name)
     return this.#inTurn(async () => {
-      const { [checked]: _gone, ...records } = this.#read()
-      const one = this.#running.get(checked)
-      if (one === undefined && !this.#failed.has(checked)) return false
+      const { [name]: _gone, ...records } = this.#read()
+      const one = this.#running.get(name)
+      if (one === undefined && !this.#failed.has(name)) {
+        // A name no instance can have is a 400, not a 404
+        instanceName(name)
+        return false
+      }
       if (one !== undefined) {
         await one.proxy.close()
         await one.admin.close()
       }
-      this.#running.delete(checked)
-      this.#failed.delete(checked)
+      this.#running.delete(name)
+      this.#failed.delete(name)
       this.#write(records)
-      // One that did not start for another's name but for case: the directories are that one's
-      if (this.#sameButCase(checked, records) === undefined) {
-        const { config_dir, state_dir } = this.#pathsOf(checked)
+      // One that no instance can have has no directories, whatever its path would name; one that
+      // did not start for another's name but for case, that one's
+      if (safeSegment(name) === name && this.#sameButCase(name, records) === undefined) {
+        const { config_dir, state_dir } = this.#pathsOf(name)
         for (const directory of new Set([config_dir, state_dir])) {
           rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
         }
