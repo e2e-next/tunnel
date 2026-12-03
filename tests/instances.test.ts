@@ -16,7 +16,7 @@ import { Paths } from '../src/config.ts'
 import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
 import { cliRunner } from './support/cli.ts'
 import { captureLogs } from './support/logs.ts'
-import { viaProxy } from './support/proxy-client.ts'
+import { connectTunnel, viaProxy } from './support/proxy-client.ts'
 import { tmpDir } from './support/tmp.ts'
 
 const CA_DIR = join(process.env.TUNNEL_CONFIG_DIR!, 'instances-ca')
@@ -475,5 +475,37 @@ test('tunnel instances lists, makes and removes them, and ls names them at its t
   assert.match(
     cli.takeOutput().err,
     /^error: the server answered 400: this is instance b of the tunnel at http/,
+  )
+})
+
+test("the server's ca/reset in the middle of an instance's handshakes leaves both signing with the new CA, the same one", async (t) => {
+  const caDir = tmpDir(t)
+  const server = await start(t, { caDir })
+  await server.decrypt('api.example.test')
+  await server.setRule({ key: FEED, mode: 'json', json_response: { ok: 1 } })
+  const a = await instance(server, 'a')
+  const pem = () => readFileSync(join(caDir, 'ca.pem'))
+  const before = pem()
+
+  // Twenty handshakes on a, and the reset on the server before they are through. Each signed
+  // with the CA it found, old or new: what they come to is not the point, what follows is
+  const handshakes = Array.from({ length: 20 }, () =>
+    connectTunnel(a.proxy.port, 'api.example.test', 443, before),
+  )
+  assert.equal((await admin(server.adminUrl, 'POST', '/ca/reset')).status, 200)
+  for (const settled of await Promise.allSettled(handshakes)) {
+    if (settled.status === 'fulfilled') settled.value.destroy()
+  }
+
+  const after = pem()
+  assert.notDeepEqual(after, before)
+  for (const one of [server.proxyPort, a.proxy.port]) {
+    const answer = await viaProxy(one, 'GET', 'https://api.example.test/v1/feed', { caPem: after })
+    assert.deepEqual([answer.status, answer.json()], [200, { ok: 1 }])
+  }
+  const health = async (base: string) => (await admin(base, 'GET', '/health')).json
+  assert.equal(
+    (await health(a.admin_url)).ca_fingerprint,
+    (await health(server.adminUrl)).ca_fingerprint,
   )
 })
