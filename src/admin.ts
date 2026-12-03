@@ -594,6 +594,18 @@ export function adminRouter(deps: AdminDeps, options?: AdminOptions): Hono {
         return c.json(await deps.instances.want(name, { sync }))
       },
     },
+    '/__admin__/instances/:name': {
+      /** Stops the instance and forgets it: its two ports, its record and its directories */
+      DELETE: async (c) => {
+        if (deps.instances === undefined) return noInstances(c, deps.instance)
+        // Never undefined on this path; the router's type does not say so
+        const name = c.req.param('name') ?? ''
+        if (!(await deps.instances.remove(name))) {
+          return c.json({ detail: `No instance named ${name}` }, 404)
+        }
+        return c.json({ deleted: name })
+      },
+    },
     // The CA download sits at the root instead: /ca.pem is short enough to type on a phone, and it
     // is the same path the proxy port answers.
     '/ca.pem': {

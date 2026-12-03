@@ -6,13 +6,15 @@
 // Every tunnel here listens on 127.0.0.1, on ports the system picks, and is stopped once its test
 // is over. One CA is made for the whole file, but where a test resets one.
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import { connect } from 'node:net'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { CertificateAuthority } from '../src/certs.ts'
 import { Paths } from '../src/config.ts'
 import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
+import { captureLogs } from './support/logs.ts'
 import { viaProxy } from './support/proxy-client.ts'
 import { tmpDir } from './support/tmp.ts'
 
@@ -307,4 +309,136 @@ test("the server's stop() stops its instances, both ports of each", async (t) =>
     await refused(each.proxy.port)
     await refused(Number(new URL(each.admin_url).port))
   }
+})
+
+/** The ports an instance listens on, as instances.json keeps them */
+const portsOf = ({ proxy, admin_url }: Instance) => ({
+  proxy_port: proxy.port,
+  admin_port: Number(new URL(admin_url).port),
+})
+
+/** instances.json in a server's config directory */
+const recordsIn = (configDir: string): unknown =>
+  JSON.parse(readFileSync(join(configDir, 'instances.json'), 'utf8'))
+
+test('a server started again on its config directory has each instance it had back, on its two ports, with its rules, without being asked', async (t) => {
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  const a = await instance(first, 'a')
+  const b = await instance(first, 'b')
+  await admin(a.admin_url, 'PATCH', '/mocks', { key: FEED, mode: 'json', json_response: { a: 1 } })
+  assert.deepEqual(recordsIn(configDir), { a: portsOf(a), b: portsOf(b) })
+  await first.stop()
+
+  const second = await start(t, { configDir })
+  const { json } = await admin(second.adminUrl, 'GET', '/instances')
+  assert.deepEqual(
+    json.instances.map(({ name, admin_url, proxy }: Instance) => [name, admin_url, proxy.port]),
+    [a, b].map(({ name, admin_url, proxy }) => [name, admin_url, proxy.port]),
+  )
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).json(), { a: 1 })
+  assert.equal((await instance(second, 'a')).created, false)
+  assert.equal((await admin(a.admin_url, 'GET', '/health')).json.instance.parent, second.adminUrl)
+  await second.stop()
+})
+
+test('an instance whose port another program took meanwhile listens on another, which instances.json is given, with a warning that names both', async (t) => {
+  const logs = captureLogs(t)
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  const a = await instance(first, 'a')
+  await first.stop()
+  const taken = createServer()
+  taken.listen(a.proxy.port, '127.0.0.1')
+  await once(taken, 'listening')
+  t.after(() => new Promise<void>((resolve) => taken.close(() => resolve())))
+
+  const second = await start(t, { configDir })
+
+  const [moved] = (await admin(second.adminUrl, 'GET', '/instances')).json.instances as Instance[]
+  assert.notEqual(moved!.proxy.port, a.proxy.port)
+  assert.equal(moved!.admin_url, a.admin_url)
+  assert.deepEqual(recordsIn(configDir), { a: portsOf(moved!) })
+  assert.match(
+    logs.text(),
+    new RegExp(
+      `WARNING:tunnel\.instances:instance a: its proxy port ${a.proxy.port} is taken, so it listens on ${moved!.proxy.port}`,
+    ),
+  )
+  await second.stop()
+})
+
+test('DELETE /instances/{name} stops the instance, forgets its ports and removes its directory; one there is not is a 404', async (t) => {
+  const configDir = tmpDir(t)
+  const server = await start(t, { configDir })
+  const a = await instance(server, 'a')
+  const b = await instance(server, 'b')
+  assert.ok(existsSync(join(configDir, 'instances', 'a', 'config.json')))
+
+  const deleted = await admin(server.adminUrl, 'DELETE', '/instances/a')
+
+  assert.deepEqual(deleted, { status: 200, json: { deleted: 'a' } })
+  await refused(a.proxy.port)
+  await refused(Number(new URL(a.admin_url).port))
+  assert.equal(existsSync(join(configDir, 'instances', 'a')), false)
+  assert.deepEqual(recordsIn(configDir), { b: portsOf(b) })
+  const names = (await admin(server.adminUrl, 'GET', '/instances')).json.instances
+  assert.deepEqual(
+    names.map(({ name }: Instance) => name),
+    ['b'],
+  )
+  assert.deepEqual(await admin(server.adminUrl, 'DELETE', '/instances/a'), {
+    status: 404,
+    json: { detail: 'No instance named a' },
+  })
+  assert.equal((await admin(server.adminUrl, 'DELETE', '/instances/a%20b')).status, 400)
+  assert.equal((await admin(b.admin_url, 'DELETE', '/instances/b')).status, 400)
+  // Made again, it starts afresh
+  assert.equal((await instance(server, 'a')).created, true)
+  await server.stop()
+})
+
+test('an instance instances.json names that cannot start is listed with why, and the server and the others run as ever', async (t) => {
+  const logs = captureLogs(t)
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  const a = await instance(first, 'a')
+  await instance(first, 'b')
+  await first.stop()
+  // Where b's directory goes, a file: its config cannot be made
+  const b = join(configDir, 'instances', 'b')
+  rmSync(b, { recursive: true })
+  writeFileSync(b, '')
+
+  const second = await start(t, { configDir })
+
+  const { json } = await admin(second.adminUrl, 'GET', '/instances')
+  assert.equal(json.instances.length, 2)
+  assert.equal(json.instances[0].admin_url, a.admin_url)
+  const [, failed] = json.instances
+  assert.deepEqual([failed.name, failed.admin_url, failed.proxy], ['b', null, null])
+  assert.match(failed.error, /EEXIST|ENOTDIR/)
+  assert.match(logs.text(), /WARNING:tunnel\.instances:instance b did not start: /)
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).status, 404)
+  assert.equal((await admin(second.adminUrl, 'GET', '/health')).json.status, 'ok')
+  await second.stop()
+})
+
+test('an instance made afresh starts with no request log, not the one a directory of its name was left holding; a server that has none writes no instances.json', async (t) => {
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  assert.equal(existsSync(join(configDir, 'instances.json')), false)
+  const c = await instance(first, 'c')
+  await viaProxy(c.proxy.port, 'GET', FEED_URL)
+  await first.stop()
+  // Its record gone, its directories left
+  writeFileSync(join(configDir, 'instances.json'), '{}')
+
+  const second = await start(t, { configDir })
+  const again = await instance(second, 'c')
+
+  assert.equal(again.created, true)
+  const { json } = await admin(again.admin_url, 'GET', '/requests')
+  assert.deepEqual([json.requests, json.last_seq], [[], 0])
+  await second.stop()
 })

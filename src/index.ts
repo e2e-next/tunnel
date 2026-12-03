@@ -420,6 +420,8 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
       unref: true,
     })
     instances.attach(started, { unref: true })
+    // Those of a configDir that had them, on their ports
+    await instances.restore()
     const { core, ca, proxy, admin } = started
     return new TunnelHandle({ core, proxy, admin, ca, instances, paths, temporary })
   } catch (error) {

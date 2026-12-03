@@ -154,6 +154,9 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
     throw new CliError(`could not listen on the ${port} port ${where}: ${cause.message}`)
   }
   instances.attach(started, { unref: false })
+  // Those this server had, on their ports, before the banner: a device pointed at one has its
+  // network back as the server does
+  await instances.restore()
   const { core, ca, proxy, admin } = started
 
   // Before the banner: once it is out, a Ctrl-C always goes through the shutdown

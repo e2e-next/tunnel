@@ -6,19 +6,23 @@
 // request log of its own, its settings and rules a copy of the server's as they are when it is
 // made, and the server's CA object, data directory and proxy host. One a device is pointed at, so
 // that several devices tested side by side each have a network of their own.
-import { join } from 'node:path'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { Socket } from 'node:net'
+import { join } from 'node:path'
 import type { InstanceOf, InstanceRow } from './admin.ts'
 import { type AdminServer, startAdminServer } from './app.ts'
 import { CertificateAuthority } from './certs.ts'
 import { Paths, TunnelConfigManager } from './config.ts'
 import { TunnelCore } from './core.ts'
-import { repr, UserError } from './errors.ts'
-import { parseJson } from './json.ts'
+import { reasonOf, repr, UserError } from './errors.ts'
+import { isJsonObject, parseJson } from './json.ts'
+import { getLogger } from './log.ts'
 import type { TunnelConfig } from './models.ts'
 import { ProxyServer } from './proxy.ts'
 import { safeSegment } from './recordings.ts'
 import type { UpstreamRoutes } from './upstream-route.ts'
+
+const log = getLogger('instances')
 
 /** What one tunnel is made of, both ports listening */
 export interface Started {
@@ -135,12 +139,23 @@ interface Server {
   unref: boolean
 }
 
+/** instances.json: each instance's two ports, by its name, so that a device pointed at one keeps
+ *  reaching it after its server starts again */
+type Records = Record<string, { proxy_port: number; admin_port: number }>
+
+/** An instance instances.json names that did not start, and why */
+interface Failed {
+  error: string
+}
+
 /**
- * The instances of one server, by name: made when first asked for, found after. Calls go one at a
- * time, so that two asking for one name at once get one instance.
+ * The instances of one server, by name: made when first asked for, found after, and started again
+ * on their ports as the server starts again (restore). Calls go one at a time, so that two asking
+ * for one name at once get one instance.
  */
 export class Instances {
   readonly #running = new Map<string, Started>()
+  readonly #failed = new Map<string, Failed>()
   #server: Server | null = null
   /** The call before this one, which this one waits for */
   #turn: Promise<unknown> = Promise.resolve()
@@ -152,22 +167,28 @@ export class Instances {
     this.#server = { started, adminUrl: `http://127.0.0.1:${started.admin.port}`, unref }
   }
 
-  /** How many there are */
+  /** How many there are, those that did not start among them */
   get count(): number {
-    return this.#running.size
+    return this.#running.size + this.#failed.size
   }
 
-  /** Each one, by name */
-  list(): InstanceRow[] {
-    return [...this.#running]
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([name, one]) => row(name, one))
+  /** Each one, by name: one that did not start with no ports, and why */
+  list(): (InstanceRow | (Failed & { name: string; admin_url: null; proxy: null }))[] {
+    const running = [...this.#running].map(([name, one]) => row(name, one))
+    const failed = [...this.#failed].map(([name, { error }]) => ({
+      name,
+      admin_url: null,
+      proxy: null,
+      error,
+    }))
+    return [...running, ...failed].sort((a, b) => (a.name < b.name ? -1 : 1))
   }
 
   /** The instance with this name, made from the server's settings and rules where there is none
-   *  yet. sync makes one there is the same as the server again: its settings and rules replaced
-   *  whole by a copy of the server's, recording off, and its scripts' state and replay's places
-   *  cleared, as a test case that starts over clears them. Its request log is left as it is */
+   *  yet, on two ports the system picks. sync makes one there is the same as the server again:
+   *  its settings and rules replaced whole by a copy of the server's, recording off, and its
+   *  scripts' state and replay's places cleared, as a test case that starts over clears them. Its
+   *  request log is left as it is. One instances.json names that did not start is tried again */
   want(name: string, { sync }: { sync: boolean }): Promise<InstanceRow & { created: boolean }> {
     const checked = instanceName(name)
     return this.#inTurn(async () => {
@@ -181,9 +202,59 @@ export class Instances {
         }
         return { ...row(checked, there), created: false }
       }
-      const one = await this.#start(checked)
+      const records = this.#read()
+      const recorded = records[checked]
+      const one = await this.#start(checked, recorded)
+      this.#failed.delete(checked)
       this.#running.set(checked, one)
-      return { ...row(checked, one), created: true }
+      this.#write({ ...records, [checked]: portsOf(one) })
+      return { ...row(checked, one), created: recorded === undefined }
+    })
+  }
+
+  /** Each instance instances.json names, started on its ports, as the server starts: one whose
+   *  port another program took meanwhile on another, which the record is given, with a warning;
+   *  one that does not start at all is listed with why, and the others start all the same */
+  restore(): Promise<void> {
+    return this.#inTurn(async () => {
+      const records = this.#read()
+      for (const name of Object.keys(records).sort()) {
+        try {
+          const one = await this.#start(instanceName(name), records[name])
+          this.#running.set(name, one)
+          records[name] = portsOf(one)
+        } catch (error) {
+          const why = error instanceof StartFailed ? error.cause : error
+          const said = why instanceof Error ? why.message : String(why)
+          this.#failed.set(name, { error: said })
+          log.warning(`instance ${name} did not start: ${said}`)
+        }
+      }
+      // A server that has had none writes none
+      if (Object.keys(records).length > 0) this.#write(records)
+    })
+  }
+
+  /** Stops the instance with this name and forgets it: its ports, its record and its directories
+   *  go. False where there is none */
+  remove(name: string): Promise<boolean> {
+    const checked = instanceName(name)
+    return this.#inTurn(async () => {
+      const one = this.#running.get(checked)
+      if (one === undefined && !this.#failed.has(checked)) return false
+      if (one !== undefined) {
+        await one.proxy.close()
+        await one.admin.close()
+      }
+      this.#running.delete(checked)
+      this.#failed.delete(checked)
+      const { [checked]: _gone, ...records } = this.#read()
+      this.#write(records)
+      const { config_dir, state_dir } = this.#pathsOf(checked)
+      for (const directory of new Set([config_dir, state_dir])) {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
+      }
+      return true
     })
   }
 
@@ -215,30 +286,114 @@ export class Instances {
     return this.#server
   }
 
-  async #start(name: string): Promise<Started> {
-    const server = this.#serverOf()
-    const { manager, ca, core, proxy } = server.started
-    const { config_dir, state_dir, data_dir, ca_dir } = manager.paths
-    const paths = new Paths({
+  /** <config_dir>/instances.json, beside the server's config.json: which instances there are is
+   *  configuration, which a state directory wiped leaves */
+  #recordsFile(): string {
+    return join(this.#serverOf().started.manager.paths.config_dir, 'instances.json')
+  }
+
+  /** instances.json, {} where there is none. One that cannot be read is a warning and none: the
+   *  server starts all the same, with no instance */
+  #read(): Records {
+    const file = this.#recordsFile()
+    let text: string
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+      log.warning(`Could not read ${file}: ${reasonOf(error)}`)
+      return {}
+    }
+    try {
+      const records = JSON.parse(text) as unknown
+      if (isJsonObject(records)) return records as Records
+      throw new Error('it does not hold a JSON object')
+    } catch (error) {
+      log.warning(`Could not read ${file}: ${reasonOf(error)}`)
+      return {}
+    }
+  }
+
+  /** instances.json, written whole to a file beside it, then renamed over it: never half */
+  #write(records: Records): void {
+    const file = this.#recordsFile()
+    const sorted = Object.fromEntries(Object.entries(records).sort(([a], [b]) => (a < b ? -1 : 1)))
+    const next = `${file}.${process.pid}.tmp`
+    writeFileSync(next, `${JSON.stringify(sorted, null, 2)}\n`)
+    renameSync(next, file)
+  }
+
+  /** An instance's directories: its config and its state under the server's, its data and its CA
+   *  the server's */
+  #pathsOf(name: string): Paths {
+    const { config_dir, state_dir, data_dir, ca_dir } = this.#serverOf().started.manager.paths
+    return new Paths({
       config_dir: join(config_dir, 'instances', name),
       state_dir: join(state_dir, 'instances', name),
       data_dir,
       ca_dir,
     })
-    return startOne(paths, {
-      proxyHost: proxy.host,
-      proxyPort: 0,
-      adminPort: 0,
-      ca,
-      routes: core.routes,
-      config: copyOf(manager.getConfig()),
-      instance: { name, parent: server.adminUrl },
-      unref: server.unref,
-    })
+  }
+
+  /**
+   * An instance started: on the ports recorded for it, with the config it has, or else a new one,
+   * in directories cleared of whatever an instance of that name left there, from a copy of the
+   * server's settings and rules, on two ports the system picks. A recorded port that is taken is
+   * given up for one the system picks, with a warning that names both.
+   */
+  async #start(name: string, recorded: Records[string] | undefined): Promise<Started> {
+    const server = this.#serverOf()
+    const { manager, ca, core, proxy } = server.started
+    const paths = this.#pathsOf(name)
+    if (recorded === undefined) {
+      for (const directory of new Set([paths.config_dir, paths.state_dir])) {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
+      }
+    }
+    const ports = { proxy: recorded?.proxy_port ?? 0, admin: recorded?.admin_port ?? 0 }
+    for (;;) {
+      try {
+        const one = await startOne(paths, {
+          proxyHost: proxy.host,
+          proxyPort: ports.proxy,
+          adminPort: ports.admin,
+          ca,
+          routes: core.routes,
+          ...(recorded === undefined && { config: copyOf(manager.getConfig()) }),
+          instance: { name, parent: server.adminUrl },
+          unref: server.unref,
+        })
+        const now = portsOf(one)
+        for (const [port, was, is] of [
+          ['proxy', recorded?.proxy_port, now.proxy_port],
+          ['admin', recorded?.admin_port, now.admin_port],
+        ] as const) {
+          if (was !== undefined && was !== is) {
+            log.warning(
+              `instance ${name}: its ${port} port ${was} is taken, so it listens on ${is}`,
+            )
+          }
+        }
+        return one
+      } catch (error) {
+        // A port another program has now: the system picks another, once
+        const taken =
+          error instanceof StartFailed &&
+          (error.cause as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE' &&
+          ports[error.port] !== 0
+        if (!taken) throw error
+        ports[(error as StartFailed).port] = 0
+      }
+    }
   }
 }
 
 /** An instance as GET /instances lists it */
 function row(name: string, { proxy, admin }: Started): InstanceRow {
   return { name, admin_url: `http://127.0.0.1:${admin.port}`, proxy: proxy.describe() }
+}
+
+/** The two ports an instance listens on, as instances.json keeps them */
+function portsOf({ proxy, admin }: Started): Records[string] {
+  return { proxy_port: proxy.port, admin_port: admin.port }
 }
