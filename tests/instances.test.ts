@@ -22,6 +22,7 @@ import { test, type TestContext } from 'node:test'
 import { CertificateAuthority } from '../src/certs.ts'
 import { Paths } from '../src/config.ts'
 import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
+import { Instances, startOne } from '../src/instances.ts'
 import { cliRunner } from './support/cli.ts'
 import { captureLogs } from './support/logs.ts'
 import { connectTunnel, viaProxy } from './support/proxy-client.ts'
@@ -226,6 +227,50 @@ test('an instance is a whole tunnel, kept apart: its rules answer what comes thr
       ['replay', 'default'],
     ],
   )
+
+  // Its admin port serves the panel, as the server's does
+  const panel = await fetch(`${a.admin_url}/`)
+  assert.equal(panel.status, 200)
+  assert.match(await panel.text(), /<title>tunnel<\/title>/)
+})
+
+test("an instance replays a sequence from a place of its own, which its state/reset and sync start over, the server's left where it was", async (t) => {
+  const server = await start(t)
+  for (const from of ['first', 'second']) {
+    await server.setRule({ key: FEED, mode: 'json', json_response: { from } })
+    await server.check('GET', FEED_URL)
+  }
+  await server.importRecordings([await server.getRequest(1), await server.getRequest(2)])
+  await server.setRule({ key: FEED, mode: 'replay', replay_strategy: 'sequence' })
+  const a = await instance(server, 'a')
+  const feed = async (port: number) =>
+    ((await viaProxy(port, 'GET', FEED_URL)).json() as { from: string }).from
+
+  assert.deepEqual([await feed(a.proxy.port), await feed(a.proxy.port)], ['first', 'second'])
+  assert.equal((await admin(a.admin_url, 'POST', '/state/reset')).status, 200)
+  assert.deepEqual([await feed(a.proxy.port), await feed(a.proxy.port)], ['first', 'second'])
+  await instance(server, 'a', true)
+  assert.equal(await feed(a.proxy.port), 'first')
+  assert.equal(await feed(server.proxyPort), 'first')
+})
+
+test('an instance asked for once its server is stopping is refused: it opens none from then on', async (t) => {
+  const ca = new CertificateAuthority(Paths.inOneDirectory(CA_DIR))
+  const options = { proxyHost: '127.0.0.1', proxyPort: 0, adminPort: 0, ca, unref: true }
+  const started = await startOne(Paths.inOneDirectory(tmpDir(t)), options)
+  t.after(async () => {
+    await started.proxy.close()
+    await started.admin.close()
+  })
+  const instances = new Instances()
+  instances.attach(started, { unref: true })
+
+  await instances.close()
+
+  await assert.rejects(instances.want('a', { sync: false }), {
+    message: 'the tunnel is stopping: it opens no instances',
+  })
+  assert.deepEqual(instances.list(), [])
 })
 
 test("an instance starts with the server's settings and rules as they are when it is made, every one of them, but recording, which is off, the server's going on", async (t) => {
