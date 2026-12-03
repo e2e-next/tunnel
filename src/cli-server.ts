@@ -21,7 +21,7 @@ import {
   recordBase,
 } from './cli-common.ts'
 import { resolvePaths } from './config.ts'
-import { type Started, StartFailed, startOne } from './instances.ts'
+import { Instances, type Started, StartFailed, startOne } from './instances.ts'
 import { type JsonObject, stringifySpaced } from './json.ts'
 import { VERSION } from './package-info.ts'
 import type { ProxyInfo } from './proxy.ts'
@@ -133,13 +133,15 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
     env: deps.env,
     cwd: deps.cwd,
   })
-  // One of each in the process, which both ports share
+  // One of each in the process, which both ports share, and the instances it opens by name
+  const instances = new Instances()
   let started: Started
   try {
     started = await startOne(paths, {
       proxyHost: args.proxy_host as string,
       proxyPort: args.proxy_port as number,
       adminPort: args.admin_port as number,
+      instances,
     })
   } catch (error) {
     if (!(error instanceof StartFailed)) throw error
@@ -151,6 +153,7 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
       port === 'proxy' ? `${args.proxy_host}:${args.proxy_port}` : `127.0.0.1:${args.admin_port}`
     throw new CliError(`could not listen on the ${port} port ${where}: ${cause.message}`)
   }
+  instances.attach(started, { unref: false })
   const { core, ca, proxy, admin } = started
 
   // Before the banner: once it is out, a Ctrl-C always goes through the shutdown

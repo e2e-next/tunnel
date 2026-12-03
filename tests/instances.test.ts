@@ -1,0 +1,245 @@
+// Named instances (named-instances): a tunnel, started as startTunnel() starts one, opens instances
+// of itself by name over its admin API, each a whole tunnel with its own ports, rules, state and
+// request log, its settings and rules copied from the server's, and the server's CA and recordings.
+// These tests go through the admin API and the proxy ports, as a caller in another process does.
+//
+// Every tunnel here listens on 127.0.0.1, on ports the system picks, and is stopped once its test
+// is over. One CA is made for the whole file, but where a test resets one.
+import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { CertificateAuthority } from '../src/certs.ts'
+import { Paths } from '../src/config.ts'
+import { type StartOptions, startTunnel, type Tunnel } from '../src/index.ts'
+import { viaProxy } from './support/proxy-client.ts'
+import { tmpDir } from './support/tmp.ts'
+
+const CA_DIR = join(process.env.TUNNEL_CONFIG_DIR!, 'instances-ca')
+mkdirSync(CA_DIR)
+new CertificateAuthority(Paths.inOneDirectory(CA_DIR)).ensure()
+
+const FEED = 'GET:api.example.test/v1/feed'
+const FEED_URL = 'http://api.example.test/v1/feed'
+
+/** A tunnel on 127.0.0.1, stopped once the test is over, answering from the recordings */
+async function start(t: TestContext, options: StartOptions = {}): Promise<Tunnel> {
+  const tunnel = await startTunnel({ proxyHost: '127.0.0.1', caDir: CA_DIR, ...options })
+  t.after(() => tunnel.stop())
+  await tunnel.setConfig({ default_mode: 'replay' })
+  return tunnel
+}
+
+/** One call of an admin API: its status and its JSON */
+async function admin(
+  base: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; json: any }> {
+  const response = await fetch(`${base}/__admin__${path}`, {
+    method,
+    ...(body !== undefined && {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  })
+  return { status: response.status, json: await response.json() }
+}
+
+interface Instance {
+  name: string
+  admin_url: string
+  proxy: { host: string; port: number; lan_ips: string[] }
+  created: boolean
+}
+
+/** POST /instances on the server: the instance, made or found */
+async function instance(server: Tunnel, name: string, sync?: boolean): Promise<Instance> {
+  const body = sync === undefined ? { name } : { name, sync }
+  const { status, json } = await admin(server.adminUrl, 'POST', '/instances', body)
+  assert.equal(status, 200, JSON.stringify(json))
+  return json as Instance
+}
+
+/** The keys of the requests a tunnel logged, oldest first */
+async function logged(base: string): Promise<string[]> {
+  const { json } = await admin(base, 'GET', '/requests?each=1')
+  return (json.requests as { key: string }[]).map(({ key }) => key)
+}
+
+test('an instance is asked for by name: again, it is the same, on the same ports; a name that is no directory name is 400', async (t) => {
+  const server = await start(t)
+
+  const a = await instance(server, 'a')
+  assert.equal(a.name, 'a')
+  assert.equal(a.created, true)
+  assert.match(a.admin_url, /^http:\/\/127\.0\.0\.1:\d+$/)
+  assert.equal(a.proxy.host, '127.0.0.1')
+  assert.notEqual(a.proxy.port, server.proxyPort)
+  assert.notEqual(a.admin_url, server.adminUrl)
+  const again = await instance(server, 'a')
+  assert.deepEqual(again, { ...a, created: false })
+  const listed = await admin(server.adminUrl, 'GET', '/instances')
+  assert.deepEqual(listed, {
+    status: 200,
+    json: { instances: [{ name: 'a', admin_url: a.admin_url, proxy: a.proxy }] },
+  })
+
+  for (const name of ['', '.', '..', 'a/b', 'é', ' a', 'a b']) {
+    const { status, json } = await admin(server.adminUrl, 'POST', '/instances', { name })
+    assert.equal(status, 400, name)
+    assert.match(json.detail, /is not an instance name/, name)
+  }
+  // A name is required, and nothing but the name and sync is taken
+  assert.equal((await admin(server.adminUrl, 'POST', '/instances', {})).status, 422)
+  const extra = { name: 'b', port: 9 }
+  assert.equal((await admin(server.adminUrl, 'POST', '/instances', extra)).status, 422)
+  assert.equal((await admin(server.adminUrl, 'GET', '/instances')).json.instances.length, 1)
+})
+
+test('an instance is a whole tunnel, kept apart: its rules answer what comes through its own proxy port alone, which its own log alone has; its state resets alone; its mode and session are its own', async (t) => {
+  const server = await start(t)
+  const a = await instance(server, 'a')
+  const b = await instance(server, 'b')
+  const rule = (from: string) => ({ key: FEED, mode: 'json', json_response: { from } })
+  assert.equal((await admin(a.admin_url, 'PATCH', '/mocks', rule('a'))).status, 200)
+  assert.equal((await admin(b.admin_url, 'PATCH', '/mocks', rule('b'))).status, 200)
+
+  const viaA = await viaProxy(a.proxy.port, 'GET', FEED_URL)
+  const viaB = await viaProxy(b.proxy.port, 'GET', FEED_URL)
+  const viaServer = await viaProxy(server.proxyPort, 'GET', FEED_URL)
+  assert.deepEqual(viaA.json(), { from: 'a' })
+  assert.deepEqual(viaB.json(), { from: 'b' })
+  assert.notEqual(viaServer.status, 200)
+  assert.deepEqual(await logged(a.admin_url), [FEED])
+  assert.deepEqual(await logged(b.admin_url), [FEED])
+  assert.deepEqual(await logged(server.adminUrl), [FEED])
+  assert.equal((await admin(a.admin_url, 'GET', '/requests?each=1')).json.requests.length, 1)
+
+  // A script's ctx.state, on each: a's reset leaves b's count where it was
+  const COUNT = 'GET:api.example.test/v1/count'
+  const counter = {
+    key: COUNT,
+    mode: 'script',
+    script:
+      'function handler(ctx) {\n  ctx.state.n = (ctx.state.n ?? 0) + 1\n  return { n: ctx.state.n }\n}\n',
+  }
+  for (const each of [a, b]) await admin(each.admin_url, 'PATCH', '/mocks', counter)
+  const count = async (port: number) =>
+    (await viaProxy(port, 'GET', 'http://api.example.test/v1/count')).json()
+  await count(a.proxy.port)
+  await count(b.proxy.port)
+  assert.equal((await admin(a.admin_url, 'POST', '/state/reset')).status, 200)
+  assert.deepEqual(await count(a.proxy.port), { n: 1 })
+  assert.deepEqual(await count(b.proxy.port), { n: 2 })
+
+  await admin(a.admin_url, 'PATCH', '/config', { default_mode: 'passthrough', session: 'one' })
+  const config = async (base: string) => (await admin(base, 'GET', '/config')).json
+  assert.deepEqual(
+    [await config(a.admin_url), await config(b.admin_url)].map(({ default_mode, session }) => [
+      default_mode,
+      session,
+    ]),
+    [
+      ['passthrough', 'one'],
+      ['replay', 'default'],
+    ],
+  )
+})
+
+test("an instance starts with the server's settings and rules as they are when it is made, every one of them, but recording, which is off, the server's going on", async (t) => {
+  const server = await start(t)
+  await server.setConfig({
+    ssl_proxying: { enabled: true, include: ['api.example.test'], exclude: [] },
+    allow_clients: ['127.0.0.1'],
+    redact_headers: ['x-secret'],
+    max_requests_history: 50,
+    auto_record_requests: false,
+    replay_marker: false,
+    session: 'account-1',
+  })
+  await server.setRule({ key: FEED, mode: 'json', json_response: { from: 'the server' } })
+  await server.startRecording()
+
+  const a = await instance(server, 'a')
+  const theirs = (await admin(server.adminUrl, 'GET', '/config')).json
+  const its = (await admin(a.admin_url, 'GET', '/config')).json
+  assert.deepEqual(its, { ...theirs, recording: { active: false } })
+  assert.equal(theirs.recording.active, true)
+  assert.deepEqual(
+    (await admin(a.admin_url, 'GET', '/mocks')).json,
+    (await admin(server.adminUrl, 'GET', '/mocks')).json,
+  )
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).json(), { from: 'the server' })
+
+  // A copy: what changes on either afterwards is that one's alone
+  await server.setRule({ key: FEED, mode: 'json', json_response: { from: 'later' } })
+  await admin(a.admin_url, 'PATCH', '/config', { redact_headers: ['x-other'] })
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).json(), { from: 'the server' })
+  assert.deepEqual((await server.getConfig()).redact_headers, ['x-secret'])
+})
+
+test("an instance signs with the server's CA, a reset one included, and replays the server's recordings", async (t) => {
+  const server = await start(t, { caDir: tmpDir(t) })
+  const a = await instance(server, 'a')
+  const health = async (base: string) => (await admin(base, 'GET', '/health')).json
+  const before = await health(server.adminUrl)
+  assert.equal((await health(a.admin_url)).ca_fingerprint, before.ca_fingerprint)
+  assert.equal((await health(a.admin_url)).data_dir, before.data_dir)
+
+  assert.equal((await admin(server.adminUrl, 'POST', '/ca/reset')).status, 200)
+  const after = (await health(server.adminUrl)).ca_fingerprint
+  assert.notEqual(after, before.ca_fingerprint)
+  assert.equal((await health(a.admin_url)).ca_fingerprint, after)
+
+  // A recording the server holds, which a, made before the server had any rule, replays
+  await server.setRule({ key: FEED, mode: 'json', json_response: { from: 'the recording' } })
+  await server.check('GET', FEED_URL)
+  await server.importRecordings([await server.getRequest(1)])
+  const replayed = await viaProxy(a.proxy.port, 'GET', FEED_URL)
+  assert.equal(replayed.status, 200)
+  assert.deepEqual(replayed.json(), { from: 'the recording' })
+})
+
+test("an instance opens no instances of its own, and says whose it is in its health; the server's health counts its instances", async (t) => {
+  const server = await start(t)
+  const a = await instance(server, 'a')
+
+  for (const [method, body] of [
+    ['GET', undefined],
+    ['POST', { name: 'b' }],
+  ] as const) {
+    const { status, json } = await admin(a.admin_url, method, '/instances', body)
+    assert.equal(status, 400)
+    assert.equal(
+      json.detail,
+      `this is instance a of the tunnel at ${server.adminUrl}, which opens the instances: an instance opens none of its own`,
+    )
+  }
+  const health = async (base: string) => (await admin(base, 'GET', '/health')).json
+  const { instance: its, instances: count } = await health(a.admin_url)
+  assert.deepEqual({ its, count }, { its: { name: 'a', parent: server.adminUrl }, count: 0 })
+  const theirs = await health(server.adminUrl)
+  assert.deepEqual([theirs.instance, theirs.instances], [null, 1])
+})
+
+// The system proxy pointing at the server's port, as a Mac's does for an iOS simulator: what an
+// instance passes through goes straight out, and not back in through the server's port, where the
+// server's rules would answer it and the server's log keep it
+test("what an instance passes through does not come back through the server's proxy port, which the system proxy names", async (t) => {
+  const server = await start(t)
+  const a = await instance(server, 'a')
+  await admin(a.admin_url, 'PATCH', '/config', { default_mode: 'passthrough' })
+  const previous = process.env.HTTP_PROXY
+  process.env.HTTP_PROXY = `http://127.0.0.1:${server.proxyPort}`
+  t.after(() => {
+    if (previous === undefined) delete process.env.HTTP_PROXY
+    else process.env.HTTP_PROXY = previous
+  })
+
+  await viaProxy(a.proxy.port, 'GET', 'http://api.example.invalid/v1/feed')
+
+  assert.deepEqual(await logged(a.admin_url), ['GET:api.example.invalid/v1/feed'])
+  assert.deepEqual(await logged(server.adminUrl), [])
+})

@@ -13,7 +13,7 @@ test('the admin API over the wire [slow]', async (t) => {
     assert.equal(response.status, 200)
     const health = (await response.json()) as Record<string, unknown>
     // The keys, not their values
-    assert.deepEqual(Object.keys(health).slice(0, 14), [
+    assert.deepEqual(Object.keys(health).slice(0, 16), [
       'status',
       'version',
       'config_dir',
@@ -28,9 +28,13 @@ test('the admin API over the wire [slow]', async (t) => {
       'proxy',
       'session',
       'recording',
+      'instance',
+      'instances',
     ])
+    // A server, which has opened no instance by name (named-instances)
+    assert.deepEqual([health.instance, health.instances], [null, 0])
     // Last, the way out for what tunnel does not answer itself
-    assert.deepEqual(Object.keys(health).slice(14), ['upstream'])
+    assert.deepEqual(Object.keys(health).slice(16), ['upstream'])
     assert.equal(typeof health.upstream, 'string')
 
     const proxy = health.proxy as { host: unknown; port: unknown; lan_ips: unknown }

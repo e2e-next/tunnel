@@ -13,7 +13,7 @@
 // has no business making one, or reaching past the Tunnel interface.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { isIP, type Socket } from 'node:net'
+import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkMockPatch, mockToDict } from './admin.ts'
@@ -26,7 +26,7 @@ import type { TunnelCore } from './core.ts'
 import { repr, UserError, type ValidationIssue } from './errors.ts'
 import type * as exchanges from './exchanges.ts'
 import type { AggregateRow, ExchangeSummary } from './exchanges.ts'
-import { StartFailed, startOne } from './instances.ts'
+import { Instances, StartFailed, startOne } from './instances.ts'
 import { isJsonObject, parseJson, type RawJson } from './json.ts'
 import {
   makeTunnelRequestConfig,
@@ -322,6 +322,10 @@ export interface Status {
   proxy: { host: string; port: number; lan_ips: string[] } | null
   session: string
   recording: RecordingStatus
+  /** Of an instance (POST /instances): its name, and its server's admin URL; null for a server */
+  instance: { name: string; parent: string } | null
+  /** How many instances this tunnel has opened by name */
+  instances: number
   upstream: string
   sessions: Record<string, number>
 }
@@ -403,18 +407,20 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
       dataDir: options?.dataDir || undefined,
       caDir: options?.caDir || undefined,
     })
-    // As serveForeground starts them (instances.ts), which closes again what did start
-    const { core, ca, proxy, admin } = await startOne(paths, {
+    // As serveForeground starts them (instances.ts), which closes again what did start. Neither
+    // port, nor a connection to either, holds the process open, an instance's no more: a test file
+    // that never calls stop() still ends. A request being answered holds it with timers and
+    // promises of its own until it is answered
+    const instances = new Instances()
+    const started = await startOne(paths, {
       proxyHost: proxyHost ?? DEFAULT_PROXY_HOST,
       proxyPort: proxyPort ?? 0,
       adminPort: adminPort ?? 0,
+      instances,
+      unref: true,
     })
-    // Neither port, nor a connection to either, holds the process open: a test file that never
-    // calls stop() still ends. A request being answered holds it with timers and promises of its
-    // own until it is answered
-    proxy.unref()
-    admin.server.unref()
-    admin.server.on('connection', (socket: Socket) => socket.unref())
+    instances.attach(started, { unref: true })
+    const { core, ca, proxy, admin } = started
     return new TunnelHandle({ core, proxy, admin, ca, paths, temporary })
   } catch (error) {
     // The directory made is removed: the caller is left with the error, Node's own, and nothing

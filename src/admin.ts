@@ -17,6 +17,7 @@ import type { TunnelConfigManager } from './config.ts'
 import type { TunnelCore } from './core.ts'
 import { repr, UserError, type ValidationIssue } from './errors.ts'
 import { aggregate, exchangeSummary, type Exchange, type ExchangeLog } from './exchanges.ts'
+import type { Instances } from './instances.ts'
 import { parseJson, stringifySpaced, type JsonValue } from './json.ts'
 import { getLogger } from './log.ts'
 import {
@@ -66,13 +67,31 @@ export interface ProxyInfo {
   lan_ips: string[]
 }
 
-/** The services the admin port works on. One set per process, built by `tunnel serve` or by a test */
+/** An instance as GET /__admin__/instances lists it (named-instances) */
+export interface InstanceRow {
+  name: string
+  admin_url: string
+  proxy: ProxyInfo
+}
+
+/** What an instance's health says it is: its name, and the admin port of the server it is one of */
+export interface InstanceOf {
+  name: string
+  parent: string
+}
+
+/** The services the admin port works on. One set per tunnel, built by `tunnel serve`, the library,
+ *  a server for each of its instances, or a test */
 export interface AdminDeps {
   manager: TunnelConfigManager
   core: TunnelCore // its .exchanges and .recordings are what the log and recording routes use
   ca: CertificateAuthority
   /** Asked on every health call. Absent, or returning null, means the proxy port is not listening (health.proxy: null) */
   proxy?: () => ProxyInfo | null
+  /** The instances this server opens by name (named-instances). An instance has none */
+  instances?: Instances
+  /** What this tunnel is, where it is an instance of another */
+  instance?: InstanceOf
 }
 
 export interface AdminOptions {
@@ -202,6 +221,17 @@ const RECORD_START = model<RecordStart>(
   { extra: 'forbid' },
 )
 
+/** The instance asked for, by its name (named-instances) */
+interface InstanceWanted {
+  name: string
+}
+
+const INSTANCE_WANTED = model<InstanceWanted>(
+  'InstanceWanted',
+  { name: required(str) },
+  { extra: 'forbid' },
+)
+
 /** Recordings made elsewhere, on their way back in.
  *
  *  `exchanges` are the files a `tunnel recordings export` tree holds, in the shape
@@ -324,6 +354,17 @@ function guard(handler: Handler): Handler {
       throw error
     }
   }
+}
+
+/** The 400 of a tunnel that opens no instances: an instance, whose server does, or a tunnel whose
+ *  admin port was built without them */
+function noInstances(c: Context, instance: InstanceOf | undefined): Response {
+  const detail =
+    instance === undefined
+      ? 'this tunnel opens no instances'
+      : `this is instance ${instance.name} of the tunnel at ${instance.parent}, which opens the ` +
+        'instances: an instance opens none of its own'
+  return c.json({ detail }, 400)
 }
 
 // ---- Rules and settings
@@ -523,10 +564,31 @@ export function adminRouter(deps: AdminDeps, options?: AdminOptions): Hono {
           // Whether traffic is being recorded, into which session, and how much of it is there —
           // the panel's header reads this.
           recording: await recordings.status(),
+          // Which instance this is, and of which server; null for a server (named-instances)
+          instance: deps.instance ?? null,
+          // How many instances this server has opened, by name
+          instances: deps.instances?.count ?? 0,
           // Which way the traffic tunnel does not answer itself leaves, as one line: `direct`, or
           // `via 127.0.0.1:3128 (system proxy)`
           upstream: await core.routes.describe(),
         })
+      },
+    },
+    '/__admin__/instances': {
+      /** The instances this server has opened, each with where its admin API and its proxy port
+       *  are (named-instances) */
+      GET: (c) => {
+        if (deps.instances === undefined) return noInstances(c, deps.instance)
+        return c.json({ instances: deps.instances.list() })
+      },
+      /** The instance with this name: made where there is none yet, from the settings and rules
+       *  this server has now, its recording off; found where there is. Its two ports are the
+       *  system's to pick */
+      POST: async (c) => {
+        if (deps.instances === undefined) return noInstances(c, deps.instance)
+        const body = await readBody(c, INSTANCE_WANTED, { required: true })
+        if (!body.ok) return body.response
+        return c.json(await deps.instances.want(body.value.name))
       },
     },
     // The CA download sits at the root instead: /ca.pem is short enough to type on a phone, and it

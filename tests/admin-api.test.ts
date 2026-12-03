@@ -686,6 +686,8 @@ test('health ends with the route the upstream traffic takes', async (t) => {
     'proxy',
     'session',
     'recording',
+    'instance',
+    'instances',
     'upstream',
   ])
   assert.equal(data.upstream, 'direct')
