@@ -7,7 +7,7 @@
 // is over. One CA is made for the whole file, but where a test resets one.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -480,6 +480,37 @@ test('an instance instances.json names that cannot start is listed with why, and
   assert.match(logs.text(), /WARNING:tunnel\.instances:instance b did not start: /)
   assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED_URL)).status, 404)
   assert.equal((await admin(second.adminUrl, 'GET', '/health')).json.status, 'ok')
+  await second.stop()
+})
+
+test("one that did not start, asked for with sync once it can, is the server's again; one whose config.json is gone starts from the server's", async (t) => {
+  const configDir = tmpDir(t)
+  const first = await start(t, { configDir })
+  const b = await instance(first, 'b')
+  const c = await instance(first, 'c')
+  const OWN = 'GET:api.example.test/v1/own'
+  await admin(b.admin_url, 'PATCH', '/mocks', { key: OWN, mode: 'json', json_response: {} })
+  await first.stop()
+  // b's directory set aside, a file where it goes: b does not start. c's config.json gone
+  const directory = join(configDir, 'instances', 'b')
+  renameSync(directory, `${directory}.aside`)
+  writeFileSync(directory, '')
+  rmSync(join(configDir, 'instances', 'c', 'config.json'))
+
+  const second = await start(t, { configDir })
+  await second.setRule({ key: FEED, mode: 'json', json_response: { from: 'server' } })
+  const rules = async (base: string) => (await admin(base, 'GET', '/mocks')).json
+  const config = async (base: string) => (await admin(base, 'GET', '/config')).json
+  const { default_mode } = await config(c.admin_url)
+  assert.equal(default_mode, 'replay')
+  rmSync(directory)
+  renameSync(`${directory}.aside`, directory)
+
+  const synced = await instance(second, 'b', true)
+
+  assert.equal(synced.admin_url, b.admin_url)
+  assert.deepEqual(await rules(b.admin_url), await rules(second.adminUrl))
+  assert.deepEqual(await config(b.admin_url), await config(second.adminUrl))
   await second.stop()
 })
 

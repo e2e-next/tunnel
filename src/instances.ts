@@ -6,7 +6,7 @@
 // request log of its own, its settings and rules a copy of the server's as they are when it is
 // made, and the server's CA object, data directory and proxy host. One a device is pointed at, so
 // that several devices tested side by side each have a network of their own.
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { join } from 'node:path'
 import type { InstanceOf, InstanceRow } from './admin.ts'
@@ -196,10 +196,7 @@ export class Instances {
         throw new UserError('the tunnel is stopping: it opens no instances')
       const there = this.#running.get(checked)
       if (there !== undefined) {
-        if (sync) {
-          there.manager.updateConfig(copyOf(this.#serverOf().started.manager.getConfig()))
-          there.core.resetState()
-        }
+        if (sync) this.#sync(there)
         return { ...row(checked, there), created: false }
       }
       const records = this.#read()
@@ -209,6 +206,8 @@ export class Instances {
         if (other !== undefined) throw new UserError(butForCase(checked, other))
       }
       const one = await this.#start(checked, recorded)
+      // One started from its record, which did not start with the server, is as it was
+      if (sync) this.#sync(one)
       this.#failed.delete(checked)
       this.#running.set(checked, one)
       this.#write({ ...records, [checked]: portsOf(one) })
@@ -303,6 +302,13 @@ export class Instances {
     return turn
   }
 
+  /** One the same as the server again: its settings and rules a copy of the server's, recording
+   *  off, its scripts' state and replay's places cleared */
+  #sync(one: Started): void {
+    one.manager.updateConfig(copyOf(this.#serverOf().started.manager.getConfig()))
+    one.core.resetState()
+  }
+
   #serverOf(): Server {
     if (this.#server === null) throw new Error('the instances have no server yet')
     return this.#server
@@ -375,6 +381,8 @@ export class Instances {
     const server = this.#serverOf()
     const { manager, ca, core, proxy } = server.started
     const paths = this.#pathsOf(name)
+    // One recorded whose config.json is gone, a new one as to its settings and rules
+    const fresh = recorded === undefined || !existsSync(paths.configFile)
     if (recorded === undefined) {
       for (const directory of new Set([paths.config_dir, paths.state_dir])) {
         rmSync(directory, { recursive: true, force: true, maxRetries: 3 })
@@ -389,7 +397,7 @@ export class Instances {
           adminPort: ports.admin,
           ca,
           routes: core.routes,
-          ...(recorded === undefined && { config: copyOf(manager.getConfig()) }),
+          ...(fresh && { config: copyOf(manager.getConfig()) }),
           instance: { name, parent: server.adminUrl },
           unref: server.unref,
         })
