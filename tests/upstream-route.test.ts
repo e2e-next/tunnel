@@ -362,14 +362,14 @@ test("a proxy that is tunnel's own proxy port counts as none", async () => {
   const before = mac(systemProxyAt('127.0.0.1', 8890), { localAddresses })
   assert.deepEqual(await before.routes.route(https('example.net')), viaSystem('127.0.0.1', 8890))
   assert.equal(await before.routes.describe(), 'via 127.0.0.1:8890 (system proxy)')
-  before.routes.ownProxyPort = 8890
+  before.routes.ownProxyPorts.add(8890)
   assert.deepEqual(await before.routes.route(https('example.net')), direct('tunnel itself'))
   assert.equal(before.reads(), 1)
 
   // The loopback by address or by name, every address and an address of this machine, on that port
   for (const host of ['127.0.0.1', 'localhost', '::1', '0.0.0.0', '192.168.1.5']) {
     const { routes } = mac(systemProxyAt(host, 8890), { localAddresses })
-    routes.ownProxyPort = 8890
+    routes.ownProxyPorts.add(8890)
     assert.deepEqual(await routes.route(https('example.net')), direct('tunnel itself'), host)
     assert.deepEqual(await routes.route(http('example.net')), direct('tunnel itself'), host)
     assert.equal(await routes.describe(), 'direct (system proxy points at tunnel itself, ignored)')
@@ -384,15 +384,27 @@ test("a proxy that is tunnel's own proxy port counts as none", async () => {
   ]
   for (const [host, port] of others) {
     const { routes } = mac(systemProxyAt(host, port), { localAddresses })
-    routes.ownProxyPort = 8890
+    routes.ownProxyPorts.add(8890)
     assert.deepEqual(await routes.route(https('example.net')), viaSystem(host, port), host)
   }
 
   // From a variable, describe() names the variable
   const variable = testRoutes({ env: { HTTPS_PROXY: 'http://127.0.0.1:8890' } })
-  variable.ownProxyPort = 8890
+  variable.ownProxyPorts.add(8890)
   assert.deepEqual(await variable.route(https('example.net')), direct('tunnel itself'))
   assert.equal(await variable.describe(), 'direct (HTTPS_PROXY points at tunnel itself, ignored)')
+})
+
+test("a proxy at any proxy port of this process counts as none: an instance's, the server's (named-instances)", async () => {
+  const { routes } = mac(systemProxyAt('127.0.0.1', 8892))
+  routes.ownProxyPorts.add(8890)
+  assert.deepEqual(await routes.route(https('example.net')), viaSystem('127.0.0.1', 8892))
+  routes.ownProxyPorts.add(8892)
+  assert.deepEqual(await routes.route(https('example.net')), direct('tunnel itself'))
+  assert.equal(await routes.describe(), 'direct (system proxy points at tunnel itself, ignored)')
+  // A port this process no longer listens on is nobody's
+  routes.ownProxyPorts.delete(8892)
+  assert.deepEqual(await routes.route(https('example.net')), viaSystem('127.0.0.1', 8892))
 })
 
 test('one reading serves for five seconds, callers that come during a reading share it, and a new route is logged', async (t) => {
@@ -523,7 +535,7 @@ test('a reading that fails keeps the last one that worked: a system proxy never 
       return ['192.168.1.5']
     },
   })
-  kept.ownProxyPort = 8890
+  kept.ownProxyPorts.add(8890)
   assert.deepEqual(await kept.route(https('example.net')), direct('tunnel itself'))
   for (let failures = 0; failures < 2; failures += 1) {
     clock += 5000
@@ -539,7 +551,7 @@ test('a reading that fails keeps the last one that worked: a system proxy never 
       throw new Error('uv_interface_addresses returned Unknown system error 13')
     },
   })
-  unlisted.ownProxyPort = 8890
+  unlisted.ownProxyPorts.add(8890)
   assert.deepEqual(
     await unlisted.route(https('example.net')),
     viaVariable('HTTPS_PROXY', '192.168.1.5', 8890),

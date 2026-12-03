@@ -88,9 +88,10 @@ export function parseScutilProxy(text: string): Record<string, string | string[]
 }
 
 export class UpstreamRoutes {
-  /** The port tunnel's own proxy listens on: ProxyServer sets it once it listens. While it is null nothing is
-   *  taken for tunnel itself */
-  ownProxyPort: number | null = null
+  /** The ports tunnel's own proxies listen on, in this process: each ProxyServer adds its own once it listens,
+   *  and takes it back as it closes. Routes shared by a server and its instances have every one of them
+   *  (named-instances). While there is none nothing is taken for tunnel itself */
+  readonly ownProxyPorts = new Set<number>()
   readonly #sources: RouteSources
   readonly #cacheMs: number
   #settings: Settings | null = null
@@ -249,10 +250,10 @@ export class UpstreamRoutes {
     }
   }
 
-  /** Whether the proxy is tunnel's own proxy port: that port on the loopback, on every address (0.0.0.0, ::),
+  /** Whether the proxy is a proxy port of tunnel's own: that port on the loopback, on every address (0.0.0.0, ::),
    *  or on an address of this machine. Only as written: no name but localhost counts, none is looked up */
   #isItself(proxy: ProxyEndpoint, addresses: ReadonlySet<string>): boolean {
-    if (proxy.port !== this.ownProxyPort) return false
+    if (!this.ownProxyPorts.has(proxy.port)) return false
     const host = normalized(proxy.host)
     return host === 'localhost' || isAddressIn(THIS_MACHINE, host) || addresses.has(host)
   }

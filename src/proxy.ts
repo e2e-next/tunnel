@@ -623,7 +623,7 @@ export class ProxyServer {
     this.port = (server.address() as AddressInfo).port
     // So that the routes take a proxy on this port for tunnel itself, and go straight there rather
     // than hand traffic back to it again and again: the port listened on, not a 0 that was given
-    this.#core.routes.ownProxyPort = this.port
+    this.#core.routes.ownProxyPorts.add(this.port)
     this.#lanIps = await lanIps()
     log.info(`Proxy listening on ${this.host}:${this.port}`)
     return this
@@ -646,7 +646,7 @@ export class ProxyServer {
       for (const socket of this.#tunnels) socket.destroy()
       await closed
       // The port is no longer tunnel's: a real proxy that comes to listen on it is not tunnel itself
-      this.#core.routes.ownProxyPort = null
+      this.#core.routes.ownProxyPorts.delete(this.port)
     })()
     return this.#closing
   }

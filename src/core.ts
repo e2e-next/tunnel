@@ -171,8 +171,8 @@ export class TunnelCore {
    *  their handlers, which run on this thread (script-function.ts) */
   readonly functions: FunctionRunner
   /** Which way traffic tunnel does not answer itself leaves: the default upstream asks it per
-   *  request, the proxy asks it for the tunnels it does not decrypt and sets its ownProxyPort,
-   *  health and the banner describe() it */
+   *  request, the proxy asks it for the tunnels it does not decrypt and adds its port to
+   *  ownProxyPorts, health and the banner describe() it */
   readonly routes: UpstreamRoutes
   readonly upstream: UpstreamClient
   /** How many calls each rule replaying in `sequence` has answered, which is what decides the
@@ -202,7 +202,7 @@ export class TunnelCore {
     this.scripts = options?.scripts ?? new ScriptRunner(this.recordings)
     this.functions = options?.functions ?? new FunctionRunner(this.recordings)
     this.routes = options?.routes ?? new UpstreamRoutes()
-    // The routes just settled on, given or made: the ownProxyPort the proxy sets on them is what
+    // The routes just settled on, given or made: the port the proxy adds to them is what
     // keeps a passthrough from going round through tunnel itself
     this.upstream = options?.upstream ?? nodeUpstream({ routes: this.routes })
   }

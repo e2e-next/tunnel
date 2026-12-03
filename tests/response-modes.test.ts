@@ -769,7 +769,7 @@ test('the constructor takes every collaborator as an option and builds the rest 
   assert.ok(built.recordings instanceof RecordingStore)
   assert.ok(built.scripts instanceof ScriptRunner)
   assert.ok(built.routes instanceof UpstreamRoutes)
-  assert.equal(built.routes.ownProxyPort, null)
+  assert.deepEqual([...built.routes.ownProxyPorts], [])
 
   // Each one given is the one it keeps
   const exchanges = new ExchangeLog(manager)

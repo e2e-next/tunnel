@@ -1301,9 +1301,28 @@ test("start() tells the routes which port is the proxy's own, and close() takes 
   const env = await makeProxyEnv(t)
 
   assert.notEqual(env.port, 0)
-  assert.equal(env.core.routes.ownProxyPort, env.port)
+  assert.deepEqual([...env.core.routes.ownProxyPorts], [env.port])
   await env.proxy.close()
-  assert.equal(env.core.routes.ownProxyPort, null)
+  assert.deepEqual([...env.core.routes.ownProxyPorts], [])
+})
+
+test("listeners whose cores share their routes each tell them their port, and close() takes back its own alone: each takes the other's for tunnel itself (named-instances)", async (t) => {
+  const env = await makeProxyEnv(t)
+  let core: TunnelCore | undefined
+  let other: ProxyServer | undefined
+  // Before tmpDir(t), as makeProxyEnv registers its own
+  t.after(async () => {
+    await other?.close()
+    await core?.close()
+  })
+  const manager = new TunnelConfigManager(Paths.inOneDirectory(tmpDir(t)))
+  core = new TunnelCore(manager, { upstream: fakeUpstream(echo), routes: env.core.routes })
+  other = new ProxyServer(core, manager, env.ca, { host: '127.0.0.1', port: 0 })
+  await other.start()
+
+  assert.deepEqual([...env.core.routes.ownProxyPorts].sort(), [env.port, other.port].sort())
+  await other.close()
+  assert.deepEqual([...env.core.routes.ownProxyPorts], [env.port])
 })
 
 // It pins the wiring, that the port this listener sets is the one the routes compare; the rule
@@ -1513,7 +1532,7 @@ test('start() on a port that is taken rejects with EADDRINUSE', async (t) => {
   await assert.rejects(second.start(), { code: 'EADDRINUSE' })
 
   await second.close() // it never listened, so there is nothing to close
-  assert.equal(env.core.routes.ownProxyPort, env.port)
+  assert.deepEqual([...env.core.routes.ownProxyPorts], [env.port])
   assert.equal((await viaProxy(env.port, 'GET', 'http://api.example.com/api/feed')).status, 200)
 })
 
