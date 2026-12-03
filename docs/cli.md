@@ -3,10 +3,11 @@
 📖 [中文](zh-CN/cli.md)
 
 Every command talks to the admin API; `--base URL` (or `TUNNEL_BASE`) says
-where it answers, and `--json` makes any command print raw JSON, an error
-included — that one goes to stderr as `{"error": "…", "exit_code": 2}`, while a
-misspelt flag is still the argument parser's own usage message. Both flags can
-be written before or after the subcommand.
+where it answers, `--instance NAME` makes it the server's instance of that name
+instead, and `--json` makes any command print raw JSON, an error included —
+that one goes to stderr as `{"error": "…", "exit_code": 2}`, while a misspelt
+flag is still the argument parser's own usage message. All three can be
+written before or after the subcommand.
 
 | Command | What it does |
 | --- | --- |

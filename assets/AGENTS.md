@@ -406,10 +406,13 @@ get the other's answers: `tunnel instances add NAME` opens an instance of the
 running server for each, a whole tunnel on two ports of its own, and prints
 its admin URL and proxy port. It starts from a copy of the server's settings
 and rules, signs with its CA and replays its recordings. Point the device at
-that proxy port, and every command for its cases at `--base` that admin URL.
-`--sync` makes an instance the same as the server again, `tunnel instances`
-lists them and `tunnel instances rm NAME` removes one; they stop with the
-server and start again with it on the same ports. Over the admin API it is
+that proxy port, and every command for its cases at the instance with
+`--instance NAME`; over MCP, the `instances` tool makes one, and the tools
+that act on one tunnel take `instance`. A rule set on the server afterwards
+reaches no instance: set it on the instance, or make the instance the same as
+the server again with `--sync`. `tunnel instances` lists them and `tunnel
+instances rm NAME` removes one; they stop with the server and start again
+with it on the same ports. Over the admin API it is
 `POST /__admin__/instances` with `{"name": "phone-1"}`, which makes one or
 finds it.
 

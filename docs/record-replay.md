@@ -92,11 +92,12 @@ tunnel stop
   same time: each names its files by its own request numbers, and one
   overwrites the other's.
 - **Addresses.** An instance's admin API is the one this page describes, on
-  its own port: a command reaches it with `--base` and its admin URL, `tunnel
-  mcp` with `TUNNEL_BASE`. `POST /__admin__/instances` answers with both of an
-  instance's addresses whether it made it or found it, so a test run asks for
-  its device's at the start rather than keeping them. A script needs no
-  address: `ctx.requests()` reads the log of the instance it runs in.
+  its own port: a command reaches it with `--instance NAME`, or with `--base`
+  and its admin URL, and an MCP tool with its `instance` argument. `POST
+  /__admin__/instances` answers with both of an instance's addresses whether
+  it made it or found it, so a test run asks for its device's at the start
+  rather than keeping them. A script needs no address: `ctx.requests()` reads
+  the log of the instance it runs in.
 - **Restarts.** The server keeps each instance's two ports in `instances.json`
   in its config directory and starts every instance on them again as it
   starts, so a device's proxy setting outlives a restart; a port another

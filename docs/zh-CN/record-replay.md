@@ -80,10 +80,10 @@ tunnel stop
   里。要避免的是两个实例同时往同一个 session 录：文件按各自的请求序号命名，一个会
   覆盖另一个的。
 - **地址。** 实例的 admin API 就是这一页讲的那套，在它自己的端口上：命令用
-  `--base` 加它的 admin 地址找到它，`tunnel mcp` 用 `TUNNEL_BASE`。`POST
-  /__admin__/instances` 不管是新建还是找到，都回答实例的两个地址，所以测试每次开
-  始时要一下自己设备的那个，不用自己记。脚本不需要地址：`ctx.requests()` 读的就是
-  它所在实例的日志。
+  `--instance NAME`，或者 `--base` 加它的 admin 地址找到它，MCP 工具用 `instance`
+  参数。`POST /__admin__/instances` 不管是新建还是找到，都回答实例的两个地址，所以
+  测试每次开始时要一下自己设备的那个，不用自己记。脚本不需要地址：
+  `ctx.requests()` 读的就是它所在实例的日志。
 - **重启。** 服务把每个实例的两个端口记在它 config 目录的 `instances.json` 里，启
   动时把每个实例在原端口上起起来，所以设备的代理设置在服务重启后仍然有效；原端口
   这期间被别的程序占了，就换一个，日志里有一行 warning。`tunnel stop` 连同实例一起
