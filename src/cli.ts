@@ -29,6 +29,7 @@ import {
   DEFAULT_ADMIN_PORT,
   defaultBase,
   defaultDeps,
+  instanceBase,
   issueReport,
   print,
   printError,
@@ -104,7 +105,12 @@ export async function main(
     return 0
   }
   try {
-    return (await parsed.handler(parsed.args, given.io, given.deps)) ?? 0
+    // --instance is the server's instance of that name, so from here on the base is its admin URL
+    let args = parsed.args
+    if (typeof args.instance === 'string') {
+      args = { ...args, base: await instanceBase(given.deps, args.base as string, args.instance) }
+    }
+    return (await parsed.handler(args, given.io, given.deps)) ?? 0
   } catch (error) {
     // Anything else is a bug, and goes out the top as a stack trace
     if (!(error instanceof UserError)) throw error
@@ -158,6 +164,11 @@ function commandTable(base: string): CommandSpec<CommandHandler> {
         flags: ['--base'],
         default: base,
         help: `where the admin API answers (default ${base})`,
+        everyLevel: true,
+      },
+      {
+        flags: ['--instance'],
+        help: "the server's instance of this name, in place of the server",
         everyLevel: true,
       },
       {

@@ -253,6 +253,15 @@ test('a background server stops its instances with it, and has them back on thei
         `  instance ${name}  admin ${admin_url}  proxy 127.0.0.1:${proxy.port}`,
     ),
   )
+  // and --json lists them, as GET /instances does
+  assert.equal(await run('status', '--json'), 0)
+  assert.deepEqual(
+    (JSON.parse(io.takeOutput().out).instances as Row[]).map(({ name, admin_url }) => [
+      name,
+      admin_url,
+    ]),
+    [a, b].map(({ name, admin_url }) => [name, admin_url]),
+  )
 
   assert.equal(await run('stop'), 0)
   io.takeOutput()

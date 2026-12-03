@@ -1,23 +1,26 @@
-usage: tunnel requests [-h] [--base BASE] [--json] [--each] [--key KEY]
-                       [--host HOST] [--since SEQ] [--last N] [--unmatched]
-                       [--encrypted] [--client ADDRESS] [-q TEXT]
+usage: tunnel requests [-h] [--base BASE] [--instance INSTANCE] [--json]
+                       [--each] [--key KEY] [--host HOST] [--since SEQ]
+                       [--last N] [--unmatched] [--encrypted]
+                       [--client ADDRESS] [-q TEXT]
                        {show} ...
 
 positional arguments:
   {show}
-    show              one request and its response in full
+    show               one request and its response in full
 
 options:
-  -h, --help          show this help message and exit
-  --base BASE         where the admin API answers (default
-                      http://127.0.0.1:8000)
-  --json              print raw JSON, errors included, for piping into jq
-  --each              one row per request instead of the aggregate
-  --key KEY           only this key, e.g. GET:/api/feed or TLS:host:443
-  --host HOST         only this host; * is a wildcard
-  --since SEQ         only what arrived after this seq
-  --last N            only the last N entries
-  --unmatched         only requests no rule answered
-  --encrypted         only tunnels that were not decrypted
-  --client ADDRESS    only what came from this client's address
-  -q, --keyword TEXT  keyword: host, path, query, status, rule or TLS error
+  -h, --help           show this help message and exit
+  --base BASE          where the admin API answers (default
+                       http://127.0.0.1:8000)
+  --instance INSTANCE  the server's instance of this name, in place of the
+                       server
+  --json               print raw JSON, errors included, for piping into jq
+  --each               one row per request instead of the aggregate
+  --key KEY            only this key, e.g. GET:/api/feed or TLS:host:443
+  --host HOST          only this host; * is a wildcard
+  --since SEQ          only what arrived after this seq
+  --last N             only the last N entries
+  --unmatched          only requests no rule answered
+  --encrypted          only tunnels that were not decrypted
+  --client ADDRESS     only what came from this client's address
+  -q, --keyword TEXT   keyword: host, path, query, status, rule or TLS error

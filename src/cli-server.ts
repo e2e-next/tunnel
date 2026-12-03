@@ -25,7 +25,7 @@ import {
 import { resolvePaths } from './config.ts'
 import type { InstanceRow } from './admin.ts'
 import { Instances, type Started, StartFailed, startOne } from './instances.ts'
-import { type JsonObject, stringifySpaced } from './json.ts'
+import { type JsonObject, type JsonValue, stringifySpaced } from './json.ts'
 import { VERSION } from './package-info.ts'
 import type { ProxyInfo } from './proxy.ts'
 
@@ -363,11 +363,11 @@ export async function cmdStatus(args: Args, io: CliIo, deps: CliDeps): Promise<v
   lines.push(`  session: ${answer.session}`)
   // The instances it opened, each with where it answers, under the first line: what a device of
   // each points at
-  if (args.json !== true) {
-    const instances = await instanceLines(deps, base, answer)
-    lines.splice(1, 0, ...instances.map((line) => `  instance ${line}`))
-  }
-  print(io, { running: true, ...record, health: answer }, args.json === true, lines)
+  const instances = await instanceRows(deps, base, answer)
+  lines.splice(1, 0, ...instances.map((row) => `  instance ${instanceLine(row)}`))
+  // The rows as the admin API listed them, which is JSON
+  const data = { running: true, ...record, health: answer, instances } as unknown as JsonValue
+  print(io, data, args.json === true, lines)
 }
 
 /** tunnel stop: ask a background server to stop, wait for it, and clear the pid file */
@@ -452,18 +452,23 @@ function instanceLine({ name, admin_url, proxy, error }: Listed): string {
     : `${name}  admin ${admin_url}  proxy ${proxy.host}:${proxy.port}`
 }
 
-/** The lines of the instances of the server at base, health its answer: none, and no request,
- *  where health says it has none. status and ls put them at their top */
+/** The instances of the server at base, health its answer: none, and no request, where health
+ *  says it has none. status and ls put them at their top */
+async function instanceRows(deps: CliDeps, base: string, health: JsonObject): Promise<Listed[]> {
+  if (typeof health.instances !== 'number' || health.instances === 0) return []
+  const { instances } = (await call(deps, 'GET', api(base, '/instances'))) as unknown as {
+    instances: Listed[]
+  }
+  return instances
+}
+
+/** The lines of those instances, one each */
 export async function instanceLines(
   deps: CliDeps,
   base: string,
   health: JsonObject,
 ): Promise<string[]> {
-  if (typeof health.instances !== 'number' || health.instances === 0) return []
-  const { instances } = (await call(deps, 'GET', api(base, '/instances'))) as unknown as {
-    instances: Listed[]
-  }
-  return instances.map(instanceLine)
+  return (await instanceRows(deps, base, health)).map(instanceLine)
 }
 
 /** tunnel instances: the instances of the server, one line each */

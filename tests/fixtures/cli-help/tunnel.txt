@@ -1,4 +1,4 @@
-usage: tunnel [-h] [--base BASE] [--json] [--version]
+usage: tunnel [-h] [--base BASE] [--instance INSTANCE] [--json] [--version]
               {serve,status,stop,instances,init,agents,mcp,ls,requests,wait,set,rm,apply,export,pack,reset,mode,session,record,recordings,ssl,check,report,ca} ...
 
 tunnel: a local proxy and mock server — configure what each endpoint answers,
@@ -49,5 +49,7 @@ options:
   -h, --help            show this help message and exit
   --base BASE           where the admin API answers (default
                         http://127.0.0.1:8000)
+  --instance INSTANCE   the server's instance of this name, in place of the
+                        server
   --json                print raw JSON, errors included, for piping into jq
   --version             show program's version number and exit

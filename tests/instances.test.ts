@@ -695,6 +695,34 @@ test('tunnel instances lists, makes and removes them, and ls names them at its t
   )
 })
 
+test('--instance NAME is that instance in place of the server; a name it has not is an error naming those it has', async (t) => {
+  const server = await start(t)
+  const cli = cliRunner({ fetch, cwd: tmpDir(t), base: server.adminUrl })
+  const a = await instance(server, 'a')
+
+  assert.equal(
+    await cli.run('--instance', 'a', 'set', 'GET', 'api.example.test/v1/feed', '-d', '{}'),
+    0,
+  )
+  cli.takeOutput()
+  const keys = async (base: string) =>
+    ((await admin(base, 'GET', '/mocks')).json.mocks as { key: string }[]).map(({ key }) => key)
+  assert.deepEqual(await keys(a.admin_url), [FEED])
+  assert.deepEqual(await keys(server.adminUrl), [])
+  // After the subcommand as well, as --base is
+  assert.equal(await cli.run('ls', '--instance', 'a', '--json'), 0)
+  assert.deepEqual(
+    (JSON.parse(cli.takeOutput().out).mocks as { key: string }[]).map(({ key }) => key),
+    [FEED],
+  )
+
+  assert.equal(await cli.run('--instance', 'b', 'ls'), 1)
+  assert.equal(
+    cli.takeOutput().err,
+    `error: the tunnel at ${server.adminUrl} has no instance named b (it has a)\n`,
+  )
+})
+
 test("the server's ca/reset in the middle of an instance's handshakes leaves both signing with the new CA, the same one", async (t) => {
   const caDir = tmpDir(t)
   const server = await start(t, { caDir })

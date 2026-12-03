@@ -1,4 +1,5 @@
-usage: tunnel ssl [-h] [--base BASE] [--json] {ls,add,rm,on,off,exclude} ...
+usage: tunnel ssl [-h] [--base BASE] [--instance INSTANCE] [--json]
+                  {ls,add,rm,on,off,exclude} ...
 
 positional arguments:
   {ls,add,rm,on,off,exclude}
@@ -13,4 +14,6 @@ options:
   -h, --help            show this help message and exit
   --base BASE           where the admin API answers (default
                         http://127.0.0.1:8000)
+  --instance INSTANCE   the server's instance of this name, in place of the
+                        server
   --json                print raw JSON, errors included, for piping into jq

@@ -1,10 +1,15 @@
-usage: tunnel requests show [-h] [--base BASE] [--json] [--raw] seq
+usage: tunnel requests show [-h] [--base BASE] [--instance INSTANCE] [--json]
+                            [--raw]
+                            seq
 
 positional arguments:
-  seq          the seq from `tunnel requests --each`
+  seq                  the seq from `tunnel requests --each`
 
 options:
-  -h, --help   show this help message and exit
-  --base BASE  where the admin API answers (default http://127.0.0.1:8000)
-  --json       print raw JSON, errors included, for piping into jq
-  --raw        print header values instead of [REDACTED]
+  -h, --help           show this help message and exit
+  --base BASE          where the admin API answers (default
+                       http://127.0.0.1:8000)
+  --instance INSTANCE  the server's instance of this name, in place of the
+                       server
+  --json               print raw JSON, errors included, for piping into jq
+  --raw                print header values instead of [REDACTED]

@@ -1,7 +1,8 @@
-usage: tunnel set [-h] [--base BASE] [--json] [-d JSON] [--script FILE]
-                  [--target URL] [--replay] [--strategy {match,sequence,last}]
-                  [--session NAME] [--merge JSON] [-H 'Name: value']
-                  [--content-type TYPE] [--fault {none,hang,garbage,close}]
+usage: tunnel set [-h] [--base BASE] [--instance INSTANCE] [--json] [-d JSON]
+                  [--script FILE] [--target URL] [--replay]
+                  [--strategy {match,sequence,last}] [--session NAME]
+                  [--merge JSON] [-H 'Name: value'] [--content-type TYPE]
+                  [--fault {none,hang,garbage,close}]
                   [--fault-seconds SECONDS]
                   [--mode {json,passthrough,script,replay}] [--status STATUS]
                   [--delay SECONDS] [--desc DESC] [--enable] [--disable]
@@ -16,6 +17,8 @@ options:
   -h, --help            show this help message and exit
   --base BASE           where the admin API answers (default
                         http://127.0.0.1:8000)
+  --instance INSTANCE   the server's instance of this name, in place of the
+                        server
   --json                print raw JSON, errors included, for piping into jq
   -d, --data JSON       the JSON to answer with: literal, or @file
   --script FILE         a JavaScript or TypeScript file defining handler(ctx),

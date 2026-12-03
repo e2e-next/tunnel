@@ -343,6 +343,26 @@ export async function health(deps: CliDeps, base: string): Promise<JsonObject | 
   }
 }
 
+/** The admin URL of the instance called name, of the server at base (named-instances): what
+ *  --instance and an MCP tool's instance turn into the base they talk to. Looked up, never made:
+ *  a misspelt name would otherwise open an instance, on two ports, that nobody asked for. Asked
+ *  of the server each time, since an instance whose port was taken comes back on another */
+export async function instanceBase(deps: CliDeps, base: string, name: string): Promise<string> {
+  const { instances } = (await call(deps, 'GET', api(base, '/instances'))) as unknown as {
+    instances: { name: string; admin_url: string | null; error?: string }[]
+  }
+  const found = instances.find((one) => one.name === name)
+  if (found === undefined) {
+    const names = instances.map((one) => one.name).join(', ')
+    throw new CliError(
+      `the tunnel at ${base} has no instance named ${name} ` +
+        (names === '' ? '(it has none)' : `(it has ${names})`),
+    )
+  }
+  if (found.admin_url === null) throw new CliError(`instance ${name} did not start: ${found.error}`)
+  return found.admin_url
+}
+
 /**
  * A request key out of a method and a target, (GET, /api/feed) or (GET, api.example.com/api/feed).
  * A first segment that looks like a host, with a dot, a port or a wildcard in it, is kept as the

@@ -1,11 +1,14 @@
-usage: tunnel serve [-h] [--base BASE] [--json] [--admin-port PORT]
-                    [--proxy-port PORT] [--proxy-host HOST] [--config-dir DIR]
-                    [--data-dir DIR] [--ca-dir DIR] [--background]
+usage: tunnel serve [-h] [--base BASE] [--instance INSTANCE] [--json]
+                    [--admin-port PORT] [--proxy-port PORT]
+                    [--proxy-host HOST] [--config-dir DIR] [--data-dir DIR]
+                    [--ca-dir DIR] [--background]
 
 options:
   -h, --help            show this help message and exit
   --base BASE           where the admin API answers (default
                         http://127.0.0.1:8000)
+  --instance INSTANCE   the server's instance of this name, in place of the
+                        server
   --json                print raw JSON, errors included, for piping into jq
   --admin-port, --port PORT
                         panel and admin API, on 127.0.0.1 (default 8000)
