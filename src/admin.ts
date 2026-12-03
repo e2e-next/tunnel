@@ -221,14 +221,16 @@ const RECORD_START = model<RecordStart>(
   { extra: 'forbid' },
 )
 
-/** The instance asked for, by its name (named-instances) */
+/** The instance asked for, by its name (named-instances); sync, to have one there is the same as
+ *  the server again */
 interface InstanceWanted {
   name: string
+  sync?: boolean
 }
 
 const INSTANCE_WANTED = model<InstanceWanted>(
   'InstanceWanted',
-  { name: required(str) },
+  { name: required(str), sync: optional(bool) },
   { extra: 'forbid' },
 )
 
@@ -582,13 +584,14 @@ export function adminRouter(deps: AdminDeps, options?: AdminOptions): Hono {
         return c.json({ instances: deps.instances.list() })
       },
       /** The instance with this name: made where there is none yet, from the settings and rules
-       *  this server has now, its recording off; found where there is. Its two ports are the
-       *  system's to pick */
+       *  this server has now, its recording off; found where there is, and with sync made the
+       *  same as this server again. Its two ports are the system's to pick */
       POST: async (c) => {
         if (deps.instances === undefined) return noInstances(c, deps.instance)
         const body = await readBody(c, INSTANCE_WANTED, { required: true })
         if (!body.ok) return body.response
-        return c.json(await deps.instances.want(body.value.name))
+        const { name, sync = false } = body.value
+        return c.json(await deps.instances.want(name, { sync }))
       },
     },
     // The CA download sits at the root instead: /ca.pem is short enough to type on a phone, and it

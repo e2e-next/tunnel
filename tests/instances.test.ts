@@ -180,6 +180,46 @@ test("an instance starts with the server's settings and rules as they are when i
   assert.deepEqual((await server.getConfig()).redact_headers, ['x-secret'])
 })
 
+test("sync makes an instance the same as the server again, whole: its own rules gone, its scripts' state cleared, its recording off, its request log as it was; without sync it is left as it is", async (t) => {
+  const server = await start(t)
+  const COUNT = 'GET:api.example.test/v1/count'
+  const OWN = 'GET:api.example.test/v1/own'
+  const script =
+    'function handler(ctx) {\n  ctx.state.n = (ctx.state.n ?? 0) + 1\n  return { n: ctx.state.n }\n}\n'
+  await server.setRule({ key: COUNT, mode: 'script', script })
+  await server.setRule({ key: FEED, mode: 'json', json_response: { from: 'before' } })
+  const a = await instance(server, 'a')
+  await admin(a.admin_url, 'PATCH', '/mocks', { key: OWN, mode: 'json', json_response: {} })
+  const count = async () =>
+    (await viaProxy(a.proxy.port, 'GET', 'http://api.example.test/v1/count')).json()
+  await count()
+  await count()
+  await admin(a.admin_url, 'POST', '/record/start')
+  await server.setRule({ key: FEED, mode: 'json', json_response: { from: 'after' } })
+  await server.decrypt('api.example.test')
+  const feed = async () => (await viaProxy(a.proxy.port, 'GET', FEED_URL)).json()
+
+  // Asked for again without sync: as it was
+  await instance(server, 'a')
+  assert.deepEqual(await feed(), { from: 'before' })
+  const rules = async (base: string) => (await admin(base, 'GET', '/mocks')).json
+  assert.notDeepEqual(await rules(a.admin_url), await rules(server.adminUrl))
+
+  const synced = await instance(server, 'a', true)
+  assert.equal(synced.created, false)
+  assert.equal(synced.admin_url, a.admin_url)
+  assert.deepEqual(await rules(a.admin_url), await rules(server.adminUrl))
+  const config = async (base: string) => (await admin(base, 'GET', '/config')).json
+  assert.deepEqual(await config(a.admin_url), await config(server.adminUrl))
+  assert.equal((await config(a.admin_url)).recording.active, false)
+  const { json: log } = await admin(a.admin_url, 'GET', '/requests?each=1')
+  assert.deepEqual([log.requests.length, log.last_seq], [3, 3])
+  assert.deepEqual(await count(), { n: 1 })
+  assert.deepEqual(await feed(), { from: 'after' })
+  const sync = { name: 'a', sync: 'maybe' }
+  assert.equal((await admin(server.adminUrl, 'POST', '/instances', sync)).status, 422)
+})
+
 test("an instance signs with the server's CA, a reset one included, and replays the server's recordings", async (t) => {
   const server = await start(t, { caDir: tmpDir(t) })
   const a = await instance(server, 'a')

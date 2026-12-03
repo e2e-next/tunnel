@@ -163,12 +163,20 @@ export class Instances {
   }
 
   /** The instance with this name, made from the server's settings and rules where there is none
-   *  yet */
-  want(name: string): Promise<InstanceRow & { created: boolean }> {
+   *  yet. sync makes one there is the same as the server again: its settings and rules replaced
+   *  whole by a copy of the server's, recording off, and its scripts' state and replay's places
+   *  cleared, as a test case that starts over clears them. Its request log is left as it is */
+  want(name: string, { sync }: { sync: boolean }): Promise<InstanceRow & { created: boolean }> {
     const checked = instanceName(name)
     return this.#inTurn(async () => {
       const there = this.#running.get(checked)
-      if (there !== undefined) return { ...row(checked, there), created: false }
+      if (there !== undefined) {
+        if (sync) {
+          there.manager.updateConfig(copyOf(this.#serverOf().started.manager.getConfig()))
+          there.core.resetState()
+        }
+        return { ...row(checked, there), created: false }
+      }
       const one = await this.#start(checked)
       this.#running.set(checked, one)
       return { ...row(checked, one), created: true }
@@ -182,9 +190,13 @@ export class Instances {
     return turn
   }
 
+  #serverOf(): Server {
+    if (this.#server === null) throw new Error('the instances have no server yet')
+    return this.#server
+  }
+
   async #start(name: string): Promise<Started> {
-    const server = this.#server
-    if (server === null) throw new Error('the instances have no server yet')
+    const server = this.#serverOf()
     const { manager, ca, core, proxy } = server.started
     const { config_dir, state_dir, data_dir, ca_dir } = manager.paths
     const paths = new Paths({
