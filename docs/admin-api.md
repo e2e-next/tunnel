@@ -8,7 +8,7 @@ fields it is given; an unknown field is rejected rather than ignored.
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
-| `GET` | `/__admin__/health` | | `{"status": "ok", "version": "3.0.0", "config_dir": "…", "state_dir": "…", "data_dir": "…", "ca_dir": "…", "mocks": 3, "exchanges": 42, "first_seq": 1, "last_seq": 42, "ca_fingerprint": "8B:6F:…", "proxy": {"host": "0.0.0.0", "port": 8890, "lan_ips": ["192.168.1.23"]}, "session": "default", "recording": {"active": false, "session": "default", "count": 12}, "upstream": "direct"}` |
+| `GET` | `/__admin__/health` | | `{"status": "ok", "version": "3.0.0", "config_dir": "…", "state_dir": "…", "data_dir": "…", "ca_dir": "…", "mocks": 3, "exchanges": 42, "first_seq": 1, "last_seq": 42, "ca_fingerprint": "8B:6F:…", "proxy": {"host": "0.0.0.0", "port": 8890, "lan_ips": ["192.168.1.23"]}, "session": "default", "recording": {"active": false, "session": "default", "count": 12}, "instance": null, "instances": 2, "upstream": "direct"}` — `instance` is `{"name": "phone-1", "parent": "http://127.0.0.1:8000"}` on an instance, and `instances` counts a server's |
 | `GET` | `/__admin__/config` | | `{"default_mode": "passthrough", "max_requests_history": 1000, "auto_record_requests": true, "ssl_proxying": {"enabled": true, "include": [], "exclude": []}, "allow_clients": [], "redact_headers": ["authorization", …], "recording": {"active": false}, "session": "default", "replay_marker": true}` |
 | `PATCH` | `/__admin__/config` | any of those fields, e.g. `{"default_mode": "replay", "session": "acct_a"}` | `{"success": true, "config": {…}}` — a `session` that is not a directory name is refused with 400 |
 | `GET` | `/__admin__/mocks` | `?key=` for one | `{"mocks": [{"key": "GET:api.example.com/v5/feed", "mode": "json", "json_response": {…}, "status_code": 200, "enabled": true, "description": "", "merge_json": {}, "headers": {}, "target": "", "response_delay": 0, "script": "", "replay_session": "", "replay_strategy": "match", "fault": "none", "fault_seconds": 3600}]}` — an empty `replay_session` follows the current session |
@@ -32,6 +32,21 @@ fields it is given; an unknown field is rejected rather than ignored.
 | `DELETE` | `/__admin__/recordings` | `?session=` or nothing for every session | `{"success": true, "deleted": 12, "session": "acct_a"}` |
 | `GET` | `/__admin__/ca` | | `{"subject": "CN=tunnel CA …", "fingerprint": "8B:6F:…", "not_before": "…", "not_after": "…", "ca_file": "…/ca.pem", "ca_key_file": "…/ca-key.pem"}` |
 | `POST` | `/__admin__/ca/reset` | | `{"success": true, …the same fields}` — every device has to install the new certificate |
+| `POST` | `/__admin__/instances` | `{"name": "phone-1"}`, with `"sync": true` to make one there is the same as the server again | `{"name": "phone-1", "admin_url": "http://127.0.0.1:53104", "proxy": {"host": "0.0.0.0", "port": 53103, "lan_ips": ["192.168.1.23"]}, "created": true}` — made, or found as it is (`created: false`) |
+| `GET` | `/__admin__/instances` | | `{"instances": [{"name": "phone-1", "admin_url": "…", "proxy": {…}}]}` — one that did not start has `admin_url` and `proxy` null, and `error` |
+| `DELETE` | `/__admin__/instances/{name}` | | `{"deleted": "phone-1"}` — its ports closed, its record and its files gone; 404 when there is none |
+
+An instance is a whole tunnel the server opens by name, in its own process,
+for one device of several: its admin URL answers every route above, and its
+proxy port is a device's. It starts with a copy of the server's settings and
+stored rules, recording off, and signs with the server's CA and replays its
+recordings; its rules, state and request log are its own. Function rules are
+not copied: they are the code of the process that set them. The server starts
+its instances again on their ports as it starts, and stops them as it stops.
+A name is letters, digits, dot, dash and underscore, and one that is another's
+but for case is a 400. An instance's own `/__admin__/instances` is a 400: it
+opens none. [Several devices at once](record-replay.md#several-devices-at-once)
+has the walk-through.
 
 Two paths sit outside `/__admin__`: `/` is the panel and `/ca.pem` is the CA
 certificate, served with the content type that makes a device offer to install

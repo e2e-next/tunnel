@@ -10,11 +10,14 @@
 | 命令 | 做什么 |
 | --- | --- |
 | `tunnel serve [--admin-port 8000] [--proxy-port 8890] [--proxy-host 0.0.0.0] [--config-dir DIR] [--data-dir DIR] [--ca-dir DIR] [--background]` | 启动两个端口；`--port` 仍然当作管理口接受，`--data-dir` 把录制和其余文件分开放，`--ca-dir` 把 CA 挪走，不给时用用户级 config 目录里这台电脑的那张 |
-| `tunnel status` / `tunnel stop` | 跟踪 `serve --background` 起的那个服务 —— pid、两个端口、各个目录和当前 session —— 以及结束它 |
+| `tunnel status` / `tunnel stop` | 跟踪 `serve --background` 起的那个服务 —— pid、第一行下面是它的实例、两个端口、各个目录和当前 session —— 以及连同实例一起结束它 |
+| `tunnel instances` | 服务开的实例，各自的 admin 地址和代理端口；没起来的那个写明原因 |
+| `tunnel instances add NAME [--sync]` | 叫这个名字的实例：没有就照服务的设置和规则新建，有就原样返回；`--sync` 让它重新和服务一样 |
+| `tunnel instances rm NAME` | 停掉一个实例，删掉它的记录和文件 |
 | `tunnel init` | 在当前目录建 `.tunnel/`，让这个项目有自己的 config、state 和录制 |
 | `tunnel agents` | 打印给 coding agent 看的那份指南，出自装好的包而不是默认分支 |
 | `tunnel mcp` | 在 stdin 和 stdout 上说 MCP，让编辑器里的 agent 用带 schema 的工具驱动 tunnel，而不是拼命令行 |
-| `tunnel ls` | 已配置的规则，第一行是各个目录 |
+| `tunnel ls` | 已配置的规则，第一行是各个目录，下面是实例 |
 | `tunnel set METHOD [host]/path ...` | 配置一个端点；可选项见下 |
 | `tunnel rm METHOD [host]/path` | 删掉一条规则 |
 | `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [--client ADDRESS] [-q TEXT]` | 客户端调了什么 |

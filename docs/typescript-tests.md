@@ -168,6 +168,39 @@ is stopped`; the properties stay readable. From Node 24 on, `await using tunnel
 `try`/`finally`. Several tunnels in one process run side by side, each with its
 own ports, rules and directory; where the logs go is all they share.
 
+## Several devices
+
+A tunnel started here opens instances by name, as `tunnel serve` does, one for
+each device tested side by side ([Several devices at
+once](record-replay.md#several-devices-at-once)). The handle has no method for
+them: `POST /__admin__/instances` through `adminUrl` makes one or finds it, and
+answers with its admin URL and its proxy port.
+
+```ts
+import assert from 'node:assert/strict'
+import { startTunnel } from 'tunnel-use'
+
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+try {
+  const response = await fetch(`${tunnel.adminUrl}/__admin__/instances`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'phone-1' }),
+  })
+  const phone = (await response.json()) as { admin_url: string; proxy: { port: number } }
+  // The device proxies through phone.proxy.port; its rules go to phone.admin_url
+  assert.notEqual(phone.proxy.port, tunnel.proxyPort)
+  assert.notEqual(phone.admin_url, tunnel.adminUrl)
+} finally {
+  await tunnel.stop()
+}
+```
+
+An instance starts with the tunnel's settings and stored rules; function rules
+are code in this process, the tunnel's alone, and are not copied. `stop()`
+stops the instances first. With a `configDir`, they are started again on their
+ports by the next `startTunnel()` on it.
+
 ## Errors, big integers and logs
 
 What the admin API answers with a status of 400 or more rejects as a

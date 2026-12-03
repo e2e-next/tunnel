@@ -64,6 +64,7 @@ tunnel set GET /v5/feed -H 'Set-Cookie: sid=1'     # response headers, repeatabl
 tunnel set POST /v5/pay --fault hang --fault-seconds 30   # hang, garbage, close, none
 tunnel mode replay                                 # ... and so for every endpoint with no rule
 tunnel session acct_a                              # which recordings this run replays
+tunnel instances add phone-1                       # a tunnel of its own for one device of several
 tunnel ls / tunnel rm GET /v5/feed
 tunnel ssl add api.example.com                     # decrypt HTTPS for this host
 tunnel ssl ls                                      # what is decrypted, and what is not
@@ -399,6 +400,18 @@ simulator, `10.0.2.2:8000` from an Android emulator, and `127.0.0.1:8000` after
 [docs/admin-api.md](https://github.com/e2e-next/tunnel/blob/main/docs/admin-api.md),
 and a Swift and a Kotlin example in
 [docs/in-app-tests.md](https://github.com/e2e-next/tunnel/blob/main/docs/in-app-tests.md).
+
+Devices tested side by side need rules, state and a log each, or one's cases
+get the other's answers: `tunnel instances add NAME` opens an instance of the
+running server for each, a whole tunnel on two ports of its own, and prints
+its admin URL and proxy port. It starts from a copy of the server's settings
+and rules, signs with its CA and replays its recordings. Point the device at
+that proxy port, and every command for its cases at `--base` that admin URL.
+`--sync` makes an instance the same as the server again, `tunnel instances`
+lists them and `tunnel instances rm NAME` removes one; they stop with the
+server and start again with it on the same ports. Over the admin API it is
+`POST /__admin__/instances` with `{"name": "phone-1"}`, which makes one or
+finds it.
 
 ## From TypeScript test code
 

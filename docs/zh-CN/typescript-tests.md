@@ -146,6 +146,37 @@ config 目录（`~/.config/tunnel/`），第一次用到时在那里生成。所
 `Symbol.asyncDispose`，但不认这个语句，所以上面的例子写 `try`/`finally`。同一个
 进程里的几个 tunnel 各跑各的，端口、规则、目录各是各的；共用的只有日志的去向。
 
+## 几台设备
+
+这里起的 tunnel 和 `tunnel serve` 一样能按名字开实例，并排测的每台设备一个（见
+[几台设备同时测](record-replay.md#几台设备同时测)）。句柄上没有对应的方法：经
+`adminUrl` 调 `POST /__admin__/instances`，新建或找到一个，回答它的 admin 地址和
+代理端口。
+
+```ts
+import assert from 'node:assert/strict'
+import { startTunnel } from 'tunnel-use'
+
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+try {
+  const response = await fetch(`${tunnel.adminUrl}/__admin__/instances`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'phone-1' }),
+  })
+  const phone = (await response.json()) as { admin_url: string; proxy: { port: number } }
+  // 设备的代理设成 phone.proxy.port；它的规则设到 phone.admin_url
+  assert.notEqual(phone.proxy.port, tunnel.proxyPort)
+  assert.notEqual(phone.admin_url, tunnel.adminUrl)
+} finally {
+  await tunnel.stop()
+}
+```
+
+实例创建时带着这个 tunnel 的设置和存下的规则；函数规则是这个进程里的代码，只属于
+这个 tunnel，不抄。`stop()` 先停实例。给了 `configDir` 的，下一次在它上面
+`startTunnel()` 时实例会在原端口上起起来。
+
 ## 错误、大整数和日志
 
 管理 API 回 400 及以上时 reject 一个 `TunnelError`：`status` 是那个状态码，

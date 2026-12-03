@@ -53,31 +53,43 @@ state 目录的 `tunnel.log`，所以某个端口没绑上，事后也还读得�
 
 ## 几台设备同时测
 
-服务的规则、脚本状态、请求日志和故障都只属于它自己，所以并排测的几台设备各配一个
-服务，端口和 config 目录各用各的。要共用的是 CA 和录制，CA 本来就是这台电脑的那张：
+服务的规则、脚本状态、请求日志和故障都只属于它自己，所以并排测的几台设备各要一个
+它的实例：按名字要的一个完整的 tunnel，有自己的两个端口、规则、状态和请求日志，和
+服务在同一个进程里。
 
 ```bash
-for n in 1 2 3; do
-  dir=.tunnel/device-$n
-  mkdir -p $dir
-  tunnel serve --background --config-dir $dir --data-dir .tunnel \
-    --admin-port 800$n --proxy-port 889$n
-  TUNNEL_BASE=http://127.0.0.1:800$n tunnel mode replay --session acct_a
-done
-TUNNEL_BASE=http://127.0.0.1:8001 tunnel recordings import tests/mocks/recordings --replace
-#    …第 n 台设备的代理设成 889n，它的测试用例调 800n…
-for n in 1 2 3; do TUNNEL_CONFIG_DIR=.tunnel/device-$n tunnel stop; done
+tunnel serve --background
+tunnel mode replay --session acct_a
+tunnel recordings import tests/mocks/recordings --replace
+tunnel instances add phone-1
+tunnel instances add phone-2
+tunnel instances
+#    phone-1  admin http://127.0.0.1:53104  proxy 0.0.0.0:53103
+#    phone-2  admin http://127.0.0.1:53106  proxy 0.0.0.0:53105
+#    …每台设备的代理设成它那个实例的端口，它的测试用例调它的 admin 地址…
+tunnel stop
 ```
 
-- **CA。** 这台电脑上的服务，不管 `--config-dir` 是哪个，都用用户级 config 目录里
-  的那一张 CA 签名，所以设备信任它，连哪个服务都行；`tunnel ca info` 会列出它的
-  文件。CI 里把 `TUNNEL_CA_DIR`（或 `--ca-dir`）指向构建镜像时装进去的那一对。每个
-  服务启动时都会打印它签名用的指纹。
-- **录制。** `--data-dir` 让所有服务的录制放在一处，上面是 `.tunnel/recordings/`，
-  所以通过其中一个导入，大家回放的就都是它。服务读过一个 session 就留着，别的服务
-  在那里录制、导入或删除时它会发现。要避免的是两个服务同时往同一个 session 录：
-  文件按各自的请求序号命名，一个会覆盖另一个的。
-- **地址。** 命令用 `--base` 或 `TUNNEL_BASE` 找到某个服务；用 `--background` 起
-  的，还可以用 `TUNNEL_CONFIG_DIR` 找到，它指向那个服务的 `tunnel.pid`。`tunnel mcp`
-  读的是同样的变量，所以 agent 的 MCP 服务靠环境变量对准某一个服务。脚本不需要地
-  址：`ctx.requests()` 读的就是它所在服务的日志。
+- **服务的一份拷贝。** 实例创建时带着服务那一刻的设置和规则，录制是关的。再要一次，
+  拿到的就是已有的那个，端口不变，内容也是上次留下的样子。`tunnel instances add
+  NAME --sync` 让它重新和服务一样：它自己加的规则没了，脚本状态和回放计数清掉，请
+  求日志不动。测试用库设的函数规则是那个进程里的代码，只属于服务：新建实例和
+  `--sync` 都不抄它们。
+- **CA 和录制。** 每个实例都用服务的 CA 签名，所以设备信任它，连哪个实例都行；
+  `tunnel ca reset` 对所有实例同时生效。实例回放的是服务的录制，在服务的数据目录
+  里。要避免的是两个实例同时往同一个 session 录：文件按各自的请求序号命名，一个会
+  覆盖另一个的。
+- **地址。** 实例的 admin API 就是这一页讲的那套，在它自己的端口上：命令用
+  `--base` 加它的 admin 地址找到它，`tunnel mcp` 用 `TUNNEL_BASE`。`POST
+  /__admin__/instances` 不管是新建还是找到，都回答实例的两个地址，所以测试每次开
+  始时要一下自己设备的那个，不用自己记。脚本不需要地址：`ctx.requests()` 读的就是
+  它所在实例的日志。
+- **重启。** 服务把每个实例的两个端口记在它 config 目录的 `instances.json` 里，启
+  动时把每个实例在原端口上起起来，所以设备的代理设置在服务重启后仍然有效；原端口
+  这期间被别的程序占了，就换一个，日志里有一行 warning。`tunnel stop` 连同实例一起
+  停；`tunnel instances rm NAME` 停掉一个并删掉它的文件。
+- **名字。** 字母、数字、点、短横和下划线，和 session 名一样。实例是一个目录，所以
+  只和已有名字差大小写的会被拒绝。实例不能再开实例。
+
+各起一个服务、各用自己的 `--config-dir`、共用一个 `--data-dir` 的做法照旧可以用；
+实例省掉的是逐个设置和逐个停掉。

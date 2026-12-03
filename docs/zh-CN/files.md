@@ -39,6 +39,13 @@ CA 跟着电脑走，不跟着项目走：`tunnel serve` 的 `--ca-dir`（库里
 过一个 session 就留着不再读，靠这个文件才知道别的服务在那里录了、导入了或删了
 什么。
 
+服务开的实例（见[几台设备同时测](record-replay.md#几台设备同时测)）把它的
+`config.json` 放在服务 config 目录下的 `instances/<name>/`，`requests.jsonl` 放在
+服务 state 目录下的 `instances/<name>/`，在项目的 `.tunnel/` 里这两个是同一个目
+录；它的 data 和 CA 用服务的。服务 config 目录里的 `instances.json` 按名字记着每个
+实例的两个端口，让它们在重启后不变；`tunnel instances rm NAME` 删掉一个实例的文件
+和它在那里的一行。
+
 服务启动时会把四类目录都记进日志，`tunnel ls` 的第一行会打印它们，
 `GET /__admin__/health` 也会报。
 

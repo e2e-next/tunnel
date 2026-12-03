@@ -11,11 +11,14 @@ be written before or after the subcommand.
 | Command | What it does |
 | --- | --- |
 | `tunnel serve [--admin-port 8000] [--proxy-port 8890] [--proxy-host 0.0.0.0] [--config-dir DIR] [--data-dir DIR] [--ca-dir DIR] [--background]` | start both ports; `--port` is still accepted for the admin port, `--data-dir` keeps the recordings apart from the rest, and `--ca-dir` moves the CA, which is otherwise the machine's one in the user config directory |
-| `tunnel status` / `tunnel stop` | follow the server `serve --background` started — pid, both ports, the directories and the current session — and end it |
+| `tunnel status` / `tunnel stop` | follow the server `serve --background` started — pid, its instances under the first line, both ports, the directories and the current session — and end it, its instances with it |
+| `tunnel instances` | the instances the server opened, each with its admin URL and proxy port; one that did not start, with why |
+| `tunnel instances add NAME [--sync]` | the instance with that name, made from the server's settings and rules when there is none, found as it is when there is; `--sync` makes it the same as the server again |
+| `tunnel instances rm NAME` | stop an instance and remove its record and its files |
 | `tunnel init` | create `.tunnel/` here, so this project keeps its own config, state and recordings |
 | `tunnel agents` | print the guide for coding agents, out of the installed package rather than the default branch |
 | `tunnel mcp` | speak MCP on stdin and stdout, so an editor's agent drives tunnel with typed tools instead of command lines |
-| `tunnel ls` | the configured rules, with the directories on the first line |
+| `tunnel ls` | the configured rules, with the directories on the first line and the instances under it |
 | `tunnel set METHOD [host]/path ...` | configure one endpoint; the options are below |
 | `tunnel rm METHOD [host]/path` | delete one rule |
 | `tunnel requests [--each] [--key K] [--host H] [--since SEQ] [--last N] [--unmatched] [--encrypted] [--client ADDRESS] [-q TEXT]` | what the client called |

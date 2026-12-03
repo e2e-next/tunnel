@@ -46,6 +46,15 @@ directory holds a `.changed` file that each write rewrites. A server reads a
 session once and keeps it, and this file is how it notices what another server
 recorded, imported or deleted there.
 
+An instance a server opens ([Several devices at
+once](record-replay.md#several-devices-at-once)) keeps its `config.json` in
+`instances/<name>/` under the server's config directory and its
+`requests.jsonl` in `instances/<name>/` under the server's state directory,
+which in a project's `.tunnel/` are one directory; its data and its CA are the
+server's. `instances.json` in the server's config directory holds each
+instance's two ports, by name, so that they outlive a restart; `tunnel
+instances rm NAME` removes an instance's files and its line there.
+
 The server logs all four on startup, the first line of `tunnel ls` prints
 them, and `GET /__admin__/health` reports them.
 

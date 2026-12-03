@@ -61,35 +61,52 @@ port from there, so a server started on another port is found without passing
 ## Several devices at once
 
 A server's rules, script state, request log and faults are its own, so devices
-tested side by side get a server each, on ports and a config directory of their
-own. What they share is the CA, which is the machine's, and the recordings:
+tested side by side each get an instance of it: a whole tunnel, asked for by
+name, with two ports, rules, state and a request log of its own, in the same
+process as the server.
 
 ```bash
-for n in 1 2 3; do
-  dir=.tunnel/device-$n
-  mkdir -p $dir
-  tunnel serve --background --config-dir $dir --data-dir .tunnel \
-    --admin-port 800$n --proxy-port 889$n
-  TUNNEL_BASE=http://127.0.0.1:800$n tunnel mode replay --session acct_a
-done
-TUNNEL_BASE=http://127.0.0.1:8001 tunnel recordings import tests/mocks/recordings --replace
-#    ... device n proxies through port 889n, its test cases call 800n ...
-for n in 1 2 3; do TUNNEL_CONFIG_DIR=.tunnel/device-$n tunnel stop; done
+tunnel serve --background
+tunnel mode replay --session acct_a
+tunnel recordings import tests/mocks/recordings --replace
+tunnel instances add phone-1
+tunnel instances add phone-2
+tunnel instances
+#    phone-1  admin http://127.0.0.1:53104  proxy 0.0.0.0:53103
+#    phone-2  admin http://127.0.0.1:53106  proxy 0.0.0.0:53105
+#    ... each device proxies through its instance's port, its test cases call its admin URL ...
+tunnel stop
 ```
 
-- **The CA.** Every server on the machine signs with the one CA in the user
-  config directory, whatever its `--config-dir`, so a device that trusts it
-  works with any of them; `tunnel ca info` names its files. In CI, point
-  `TUNNEL_CA_DIR` (or `--ca-dir`) at the pair the image was built with. Each
-  server prints the fingerprint it signs with.
-- **The recordings.** `--data-dir` keeps every server's recordings in one
-  place, `.tunnel/recordings/` above, so what one imports, all of them replay. A
-  server reads a session once and keeps it, and sees it change when another
-  server records, imports or deletes there. What to avoid is two servers
-  recording into one session at the same time: each names its files by its own
-  request numbers, and one overwrites the other's.
-- **Addresses.** A command reaches a server through `--base` or `TUNNEL_BASE`,
-  and one started with `--background` also through `TUNNEL_CONFIG_DIR`, which
-  leads to its `tunnel.pid`. `tunnel mcp` reads the same variables, so an
-  agent's MCP server is pointed at one server by its environment. A script
-  needs no address: `ctx.requests()` reads the log of the server it runs in.
+- **A copy of the server.** An instance starts with the server's settings and
+  rules as they are when it is made, and recording off. Asked for again, it is
+  the one there is, on the same ports, as it was left. `tunnel instances add
+  NAME --sync` makes it the same as the server again: its own rules go, its
+  script state and replay counters are cleared, its request log stays. Rules a
+  test set as functions with the library are code in that process, the
+  server's alone: neither a new instance nor `--sync` copies them.
+- **The CA and the recordings.** Every instance signs with the server's CA, so
+  a device that trusts it works with any of them, and `tunnel ca reset` holds
+  for all of them at once. They replay the server's recordings, from its data
+  directory. What to avoid is two instances recording into one session at the
+  same time: each names its files by its own request numbers, and one
+  overwrites the other's.
+- **Addresses.** An instance's admin API is the one this page describes, on
+  its own port: a command reaches it with `--base` and its admin URL, `tunnel
+  mcp` with `TUNNEL_BASE`. `POST /__admin__/instances` answers with both of an
+  instance's addresses whether it made it or found it, so a test run asks for
+  its device's at the start rather than keeping them. A script needs no
+  address: `ctx.requests()` reads the log of the instance it runs in.
+- **Restarts.** The server keeps each instance's two ports in `instances.json`
+  in its config directory and starts every instance on them again as it
+  starts, so a device's proxy setting outlives a restart; a port another
+  program took meanwhile is given up for another, with a warning in the log.
+  `tunnel stop` stops the instances with the server; `tunnel instances rm
+  NAME` stops one and removes its files.
+- **Names.** Letters, digits, dot, dash and underscore, as a session's. An
+  instance is a directory, so a name that is another's but for case is
+  refused. An instance opens no instances of its own.
+
+Servers of their own, each started with a `--config-dir` of its own and one
+shared `--data-dir`, work as they did; instances spare setting each one up and
+stopping it.
