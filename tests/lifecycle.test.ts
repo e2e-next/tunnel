@@ -22,6 +22,7 @@ import { main } from '../src/cli.ts'
 import { Paths } from '../src/config.ts'
 import { captureIo } from './support/cli.ts'
 import { freePort } from './support/ports.ts'
+import { viaProxy } from './support/proxy-client.ts'
 import { tmpDir } from './support/tmp.ts'
 
 /** Waits for the child to be gone for good. Node collects its own children, so there is no
@@ -198,6 +199,71 @@ test('a background server keeps its recordings and its CA where --data-dir and -
   assert.ok(existsSync(join(dir, 'ca', 'ca.pem')))
   assert.equal(await run('stop'), 0)
 })
+
+// The instances of a real background server (named-instances): kept apart, stopped with it, and
+// back on their ports when it starts again on its directory
+test('a background server stops its instances with it, and has them back on their ports when it starts again [slow]', async (t) => {
+  const { io, run } = background(t)
+  const adminPort = await freePort()
+  const base = `http://127.0.0.1:${adminPort}/__admin__`
+  const serve = () =>
+    run(
+      'serve',
+      '--background',
+      '--admin-port',
+      String(adminPort),
+      '--proxy-port',
+      '0',
+      '--proxy-host',
+      '127.0.0.1',
+    )
+  const call = async (url: string, method: string, body?: unknown) => {
+    const response = await fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    assert.equal(response.status, 200, `${method} ${url}`)
+    return response.json()
+  }
+  type Row = { name: string; admin_url: string; proxy: { port: number } }
+  const FEED = 'http://api.example.test/v1/feed'
+
+  assert.equal(await serve(), 0)
+  io.takeOutput()
+  // What a server answers nothing it has no rule for with: a 404, never the network
+  await call(`${base}/config`, 'PATCH', { default_mode: 'replay' })
+  const a = (await call(`${base}/instances`, 'POST', { name: 'a' })) as Row
+  const b = (await call(`${base}/instances`, 'POST', { name: 'b' })) as Row
+  await call(`${a.admin_url}/__admin__/mocks`, 'PATCH', {
+    key: 'GET:api.example.test/v1/feed',
+    mode: 'json',
+    json_response: { from: 'a' },
+  })
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED)).json(), { from: 'a' })
+  assert.equal((await viaProxy(b.proxy.port, 'GET', FEED)).status, 404)
+
+  assert.equal(await run('stop'), 0)
+  io.takeOutput()
+  for (const port of [a.proxy.port, b.proxy.port, ...[a, b].map(portOf)]) {
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/`), `127.0.0.1:${port} still answers`)
+  }
+
+  assert.equal(await serve(), 0)
+  io.takeOutput()
+  const { instances } = (await call(`${base}/instances`, 'GET')) as { instances: Row[] }
+  assert.deepEqual(
+    instances.map(({ name, admin_url, proxy }) => [name, admin_url, proxy.port]),
+    [a, b].map(({ name, admin_url, proxy }) => [name, admin_url, proxy.port]),
+  )
+  assert.deepEqual((await viaProxy(a.proxy.port, 'GET', FEED)).json(), { from: 'a' })
+  assert.equal(await run('stop'), 0)
+})
+
+/** An instance's admin port, from its admin_url */
+function portOf({ admin_url }: { admin_url: string }): number {
+  return Number(new URL(admin_url).port)
+}
 
 test('status and stop say so when nothing was started', async (t) => {
   const { io, run } = background(t)
