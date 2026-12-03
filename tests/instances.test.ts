@@ -148,6 +148,28 @@ test('a name that is one there is but for case is a 400 naming that one, which i
   await again.stop()
 })
 
+test("a name an object has of its own, constructor or __proto__, is an instance's as any other, made and started again", async (t) => {
+  const configDir = tmpDir(t)
+  const server = await start(t, { configDir })
+  const names = ['__proto__', 'constructor', 'toString']
+  for (const name of names) {
+    const one = await instance(server, name)
+    assert.equal(one.created, true, name)
+    assert.equal((await admin(one.admin_url, 'GET', '/config')).json.default_mode, 'replay', name)
+  }
+  assert.deepEqual(Object.keys(recordsIn(configDir) as object), names)
+  await server.stop()
+
+  const again = await start(t, { configDir })
+  const { json } = await admin(again.adminUrl, 'GET', '/instances')
+  assert.deepEqual(
+    json.instances.map(({ name, admin_url }: Instance) => [name, admin_url !== null]),
+    names.map((name) => [name, true]),
+  )
+  assert.deepEqual(Object.keys(recordsIn(configDir) as object), names)
+  await again.stop()
+})
+
 test('an instance is a whole tunnel, kept apart: its rules answer what comes through its own proxy port alone, which its own log alone has; its state resets alone; its mode and session are its own', async (t) => {
   const server = await start(t)
   const a = await instance(server, 'a')

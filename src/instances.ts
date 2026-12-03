@@ -310,25 +310,27 @@ export class Instances {
     return join(this.#serverOf().started.manager.paths.config_dir, 'instances.json')
   }
 
-  /** instances.json, {} where there is none. One that cannot be read is a warning and none: the
-   *  server starts all the same, with no instance */
+  /** instances.json, none where there is none. One that cannot be read is a warning and none: the
+   *  server starts all the same, with no instance. An object with no prototype, so that a name of
+   *  one, constructor or __proto__, is an instance's as any other */
   #read(): Records {
     const file = this.#recordsFile()
+    const records = Object.create(null) as Records
     let text: string
     try {
       text = readFileSync(file, 'utf8')
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return records
       log.warning(`Could not read ${file}: ${reasonOf(error)}`)
-      return {}
+      return records
     }
     try {
-      const records = JSON.parse(text) as unknown
-      if (isJsonObject(records)) return records as Records
+      const read = JSON.parse(text) as unknown
+      if (isJsonObject(read)) return Object.assign(records, read)
       throw new Error('it does not hold a JSON object')
     } catch (error) {
       log.warning(`Could not read ${file}: ${reasonOf(error)}`)
-      return {}
+      return records
     }
   }
 
