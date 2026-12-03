@@ -17,15 +17,16 @@ import { isIP, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkMockPatch, mockToDict } from './admin.ts'
-import { startAdminServer, type AdminServer } from './app.ts'
-import { CertificateAuthority } from './certs.ts'
+import type { AdminServer } from './app.ts'
+import type { CertificateAuthority } from './certs.ts'
 import { defaultDeps, expandScenario, sendThroughProxy, sslPatch } from './cli-common.ts'
 import { readRecordingsTree } from './cli-traffic.ts'
-import { resolvePaths, TunnelConfigManager, type Paths } from './config.ts'
-import { TunnelCore } from './core.ts'
+import { resolvePaths, type Paths } from './config.ts'
+import type { TunnelCore } from './core.ts'
 import { repr, UserError, type ValidationIssue } from './errors.ts'
 import type * as exchanges from './exchanges.ts'
 import type { AggregateRow, ExchangeSummary } from './exchanges.ts'
+import { StartFailed, startOne } from './instances.ts'
 import { isJsonObject, parseJson, type RawJson } from './json.ts'
 import {
   makeTunnelRequestConfig,
@@ -35,7 +36,7 @@ import {
   type TunnelMode,
   type TunnelRequestConfig,
 } from './models.ts'
-import { DEFAULT_PROXY_HOST, ProxyServer } from './proxy.ts'
+import { DEFAULT_PROXY_HOST, type ProxyServer } from './proxy.ts'
 import type * as recordings from './recordings.ts'
 import type { RecordingRow } from './recordings.ts'
 import { normaliseKey } from './rule-keys.ts'
@@ -394,8 +395,6 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
   // Made here, and so removed by stop(), unless the caller gave one
   const directory = configDir ?? mkdtempSync(join(tmpdir(), 'tunnel-'))
   const temporary = configDir === null ? directory : null
-  let core: TunnelCore | null = null
-  let proxy: ProxyServer | null = null
   try {
     // Resolved as --config-dir, --data-dir and --ca-dir are: under a symlinked tmpdir, the real
     // path. An empty dataDir or caDir, or a null one, is none given there too
@@ -404,35 +403,24 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
       dataDir: options?.dataDir || undefined,
       caDir: options?.caDir || undefined,
     })
-    // As serveForeground starts them: the proxy port first, whose start() makes the CA when there
-    // is none to load, then the admin port
-    const manager = new TunnelConfigManager(paths)
-    core = new TunnelCore(manager)
-    const ca = new CertificateAuthority(manager.paths)
-    const listener = new ProxyServer(core, manager, ca, {
-      host: proxyHost ?? DEFAULT_PROXY_HOST,
-      port: proxyPort ?? 0,
+    // As serveForeground starts them (instances.ts), which closes again what did start
+    const { core, ca, proxy, admin } = await startOne(paths, {
+      proxyHost: proxyHost ?? DEFAULT_PROXY_HOST,
+      proxyPort: proxyPort ?? 0,
+      adminPort: adminPort ?? 0,
     })
-    proxy = listener
-    await listener.start()
-    const admin = await startAdminServer(
-      { manager, core, ca, proxy: () => listener.describe() },
-      { port: adminPort ?? 0 },
-    )
     // Neither port, nor a connection to either, holds the process open: a test file that never
     // calls stop() still ends. A request being answered holds it with timers and promises of its
     // own until it is answered
-    listener.unref()
+    proxy.unref()
     admin.server.unref()
     admin.server.on('connection', (socket: Socket) => socket.unref())
-    return new TunnelHandle({ core, proxy: listener, admin, ca, paths, temporary })
+    return new TunnelHandle({ core, proxy, admin, ca, paths, temporary })
   } catch (error) {
-    // What did start is closed again, and the directory made is removed: the caller is left with
-    // the error and nothing else
-    await proxy?.close()
-    await core?.close()
+    // The directory made is removed: the caller is left with the error, Node's own, and nothing
+    // else
     if (temporary !== null) await rm(temporary, { recursive: true, force: true, maxRetries: 3 })
-    throw error
+    throw error instanceof StartFailed ? error.cause : error
   }
 }
 

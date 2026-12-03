@@ -2,12 +2,10 @@
 // and the admin port in this one process, `serve --background` starts that same command as a
 // process of its own and leaves its pid where `status`, `stop` and every command's default --base
 // find it. The only command module that builds the server's objects, and so the only one that
-// imports core.ts, proxy.ts and app.ts.
+// imports instances.ts, which imports core.ts, proxy.ts and app.ts.
 import { type ChildProcess, spawn } from 'node:child_process'
 import { closeSync, fstatSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { type AdminServer, startAdminServer } from './app.ts'
-import { CertificateAuthority } from './certs.ts'
 import type { Args } from './cli-args.ts'
 import {
   CannotConnect,
@@ -22,11 +20,11 @@ import {
   readPidFile,
   recordBase,
 } from './cli-common.ts'
-import { resolvePaths, TunnelConfigManager } from './config.ts'
-import { TunnelCore } from './core.ts'
+import { resolvePaths } from './config.ts'
+import { type Started, StartFailed, startOne } from './instances.ts'
 import { type JsonObject, stringifySpaced } from './json.ts'
 import { VERSION } from './package-info.ts'
-import { type ProxyInfo, ProxyServer } from './proxy.ts'
+import type { ProxyInfo } from './proxy.ts'
 
 /** How long `serve --background` gives the child to answer, and `stop` gives it to go. Both are
  *  generous: the first run signs a CA before it listens */
@@ -136,38 +134,24 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
     cwd: deps.cwd,
   })
   // One of each in the process, which both ports share
-  const manager = new TunnelConfigManager(paths)
-  const core = new TunnelCore(manager)
-  const ca = new CertificateAuthority(manager.paths)
-  const proxy = new ProxyServer(core, manager, ca, {
-    host: args.proxy_host as string,
-    port: args.proxy_port as number,
-  })
+  let started: Started
   try {
-    await proxy.start()
+    started = await startOne(paths, {
+      proxyHost: args.proxy_host as string,
+      proxyPort: args.proxy_port as number,
+      adminPort: args.admin_port as number,
+    })
   } catch (error) {
-    await core.close()
+    if (!(error instanceof StartFailed)) throw error
     // Almost always the port being in use: one line saying which port and why, for a system error
     // of listen or getaddrinfo. Anything else is a bug
-    if (!isSystemError(error)) throw error
-    throw new CliError(
-      `could not listen on the proxy port ${args.proxy_host}:${args.proxy_port}: ${error.message}`,
-    )
+    const { port, cause } = error
+    if (!isSystemError(cause)) throw cause
+    const where =
+      port === 'proxy' ? `${args.proxy_host}:${args.proxy_port}` : `127.0.0.1:${args.admin_port}`
+    throw new CliError(`could not listen on the ${port} port ${where}: ${cause.message}`)
   }
-  let admin: AdminServer
-  try {
-    admin = await startAdminServer(
-      { manager, core, ca, proxy: () => proxy.describe() },
-      { port: args.admin_port as number },
-    )
-  } catch (error) {
-    await proxy.close()
-    await core.close()
-    if (!isSystemError(error)) throw error
-    throw new CliError(
-      `could not listen on the admin port 127.0.0.1:${args.admin_port}: ${error.message}`,
-    )
-  }
+  const { core, ca, proxy, admin } = started
 
   // Before the banner: once it is out, a Ctrl-C always goes through the shutdown
   const stopped = new Promise<NodeJS.Signals>((resolve) => {
