@@ -421,7 +421,7 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
     })
     instances.attach(started, { unref: true })
     const { core, ca, proxy, admin } = started
-    return new TunnelHandle({ core, proxy, admin, ca, paths, temporary })
+    return new TunnelHandle({ core, proxy, admin, ca, instances, paths, temporary })
   } catch (error) {
     // The directory made is removed: the caller is left with the error, Node's own, and nothing
     // else
@@ -500,6 +500,7 @@ class TunnelHandle implements Tunnel {
   readonly #proxy: ProxyServer
   readonly #admin: AdminServer
   readonly #ca: CertificateAuthority
+  readonly #instances: Instances
   /** A temporary configDir, and the exit listener that removes it should stop() never come */
   readonly #temporary: { dir: string; removeOnExit: () => void } | null
   /** stop()'s promise, from its first call on */
@@ -512,14 +513,16 @@ class TunnelHandle implements Tunnel {
     proxy: ProxyServer
     admin: AdminServer
     ca: CertificateAuthority
+    instances: Instances
     paths: Paths
     temporary: string | null
   }) {
-    const { core, proxy, admin, ca, paths, temporary } = started
+    const { core, proxy, admin, ca, instances, paths, temporary } = started
     this.#core = core
     this.#proxy = proxy
     this.#admin = admin
     this.#ca = ca
+    this.#instances = instances
     this.proxyPort = proxy.port
     this.adminPort = admin.port
     // A port that listens on every interface is reached on the loopback, as `tunnel check` reaches
@@ -838,9 +841,11 @@ class TunnelHandle implements Tunnel {
     return this.stop()
   }
 
-  /** As `tunnel serve` stops: the proxy port, then the admin port, whose close() answers the waits
-   *  still in progress with 503 and closes the core. Then the temporary directory */
+  /** As `tunnel serve` stops: the instances, then the proxy port, then the admin port, whose
+   *  close() answers the waits still in progress with 503 and closes the core. Then the temporary
+   *  directory */
   async #shutDown(): Promise<void> {
+    await this.#instances.close()
     await this.#proxy.close()
     await this.#admin.close()
     if (this.#temporary !== null) {

@@ -144,6 +144,8 @@ export class Instances {
   #server: Server | null = null
   /** The call before this one, which this one waits for */
   #turn: Promise<unknown> = Promise.resolve()
+  /** close()'s promise, from its first call on: none is made from then on */
+  #closing: Promise<void> | null = null
 
   /** The server they are instances of, once both its ports listen: unref, the library's */
   attach(started: Started, { unref }: { unref: boolean }): void {
@@ -169,6 +171,8 @@ export class Instances {
   want(name: string, { sync }: { sync: boolean }): Promise<InstanceRow & { created: boolean }> {
     const checked = instanceName(name)
     return this.#inTurn(async () => {
+      if (this.#closing !== null)
+        throw new UserError('the tunnel is stopping: it opens no instances')
       const there = this.#running.get(checked)
       if (there !== undefined) {
         if (sync) {
@@ -181,6 +185,22 @@ export class Instances {
       this.#running.set(checked, one)
       return { ...row(checked, one), created: true }
     })
+  }
+
+  /** Stops every instance, each as its server stops: the proxy port, then the admin port, which
+   *  closes the core. After the calls under way, and before the server's own ports: the instances
+   *  stop with their server, and leave nothing listening. Every call returns the first call's
+   *  promise */
+  close(): Promise<void> {
+    this.#closing ??= this.#inTurn(async () => {
+      await Promise.all(
+        [...this.#running.values()].map(async ({ proxy, admin }) => {
+          await proxy.close()
+          await admin.close()
+        }),
+      )
+    })
+    return this.#closing
   }
 
   /** Each call after the one before it, whatever that one came to */

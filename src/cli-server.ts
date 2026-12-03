@@ -121,9 +121,9 @@ export function cmdServe(args: Args, io: CliIo, deps: CliDeps, entry: string): P
  * waiting on health never catches the server without its proxy. A port that cannot be listened on
  * is one line, and what was started before it is closed again.
  *
- * A SIGTERM or a Ctrl-C then closes the proxy port, then the admin port, which gives the requests
- * it is still holding GRACEFUL_SHUTDOWN_MS, and the process is ended by that same signal. A second
- * Ctrl-C meanwhile finds no listener and ends it at once.
+ * A SIGTERM or a Ctrl-C then closes the instances it opened, the proxy port, then the admin port,
+ * which gives the requests it is still holding GRACEFUL_SHUTDOWN_MS, and the process is ended by
+ * that same signal. A second Ctrl-C meanwhile finds no listener and ends it at once.
  */
 async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<number> {
   const paths = resolvePaths({
@@ -178,6 +178,8 @@ async function serveForeground(args: Args, io: CliIo, deps: CliDeps): Promise<nu
   io.stdout.write(`${banner.join('\n')}\n`)
 
   const signal = await stopped
+  // The instances first, each as this server stops: they stop with it
+  await instances.close()
   await proxy.close()
   await admin.close()
   process.kill(process.pid, signal)

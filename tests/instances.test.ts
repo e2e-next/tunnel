@@ -7,6 +7,7 @@
 // is over. One CA is made for the whole file, but where a test resets one.
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { CertificateAuthority } from '../src/certs.ts'
@@ -282,4 +283,28 @@ test("what an instance passes through does not come back through the server's pr
 
   assert.deepEqual(await logged(a.admin_url), ['GET:api.example.invalid/v1/feed'])
   assert.deepEqual(await logged(server.adminUrl), [])
+})
+
+/** That nothing listens on 127.0.0.1:<port>: a connection to it is refused */
+async function refused(port: number): Promise<void> {
+  const socket = connect(port, '127.0.0.1')
+  const outcome = await new Promise<string | undefined>((resolve) => {
+    socket.once('connect', () => resolve('connected'))
+    socket.once('error', (error: NodeJS.ErrnoException) => resolve(error.code))
+  })
+  socket.destroy()
+  assert.equal(outcome, 'ECONNREFUSED', `something listens on 127.0.0.1:${port}`)
+}
+
+test("the server's stop() stops its instances, both ports of each", async (t) => {
+  const server = await start(t)
+  const a = await instance(server, 'a')
+  const b = await instance(server, 'b')
+
+  await server.stop()
+
+  for (const each of [a, b]) {
+    await refused(each.proxy.port)
+    await refused(Number(new URL(each.admin_url).port))
+  }
 })
