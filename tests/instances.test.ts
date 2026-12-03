@@ -7,7 +7,15 @@
 // is over. One CA is made for the whole file, but where a test resets one.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -513,6 +521,32 @@ test("one that did not start, asked for with sync once it can, is the server's a
   assert.deepEqual(await config(b.admin_url), await config(second.adminUrl))
   await second.stop()
 })
+
+test(
+  'startTunnel that cannot write instances.json as it starts its instances rejects, and leaves nothing listening',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  async (t) => {
+    const configDir = tmpDir(t)
+    const first = await start(t, { configDir })
+    const a = await instance(first, 'a')
+    const ports = { proxyPort: first.proxyPort, adminPort: Number(new URL(first.adminUrl).port) }
+    await first.stop()
+
+    chmodSync(configDir, 0o555)
+    try {
+      await assert.rejects(
+        startTunnel({ proxyHost: '127.0.0.1', caDir: CA_DIR, configDir, ...ports }),
+        {
+          code: 'EACCES',
+        },
+      )
+    } finally {
+      chmodSync(configDir, 0o755)
+    }
+
+    for (const port of [...Object.values(ports), ...Object.values(portsOf(a))]) await refused(port)
+  },
+)
 
 test('a name no instance can have, which a hand gave instances.json, is listed as not started, and DELETE removes it', async (t) => {
   const configDir = tmpDir(t)

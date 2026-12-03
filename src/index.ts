@@ -420,9 +420,17 @@ export async function startTunnel(options?: StartOptions): Promise<Tunnel> {
       unref: true,
     })
     instances.attach(started, { unref: true })
-    // Those of a configDir that had them, on their ports
-    await instances.restore()
     const { core, ca, proxy, admin } = started
+    // Those of a configDir that had them, on their ports. What cannot be is thrown with all that
+    // started closed again, as stop() closes it
+    try {
+      await instances.restore()
+    } catch (error) {
+      await instances.close()
+      await proxy.close()
+      await admin.close()
+      throw error
+    }
     return new TunnelHandle({ core, proxy, admin, ca, instances, paths, temporary })
   } catch (error) {
     // The directory made is removed: the caller is left with the error, Node's own, and nothing
