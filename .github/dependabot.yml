@@ -1,0 +1,21 @@
+# One pull request a month for each package.json, and one for the workflows' actions.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ['/', '/panel']
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ['*']
+    ignore:
+      # The types stay at the oldest Node that tunnel runs on.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
